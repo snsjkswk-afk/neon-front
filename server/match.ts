@@ -1,0 +1,286 @@
+import {
+  move,
+  forward,
+  trace,
+  eye,
+  gear,
+  zones,
+  dashCooldown,
+} from "../shared/world.ts";
+export const empty = () => ({ f: 0, r: 0, a: 0, b: 0, slot: 0 });
+export function spawn(r, p, reset = false) {
+  let s = p.team ? -1 : 1,
+    i = r.ps.filter((q) => q.team === p.team).indexOf(p);
+  if (reset) Object.assign(p, { kills: 0, deaths: 0, assists: 0, score: 0 });
+  Object.assign(p, {
+    x: -s * (28.2 + (i % 2) * 1.6),
+    y: 0,
+    z: [0, -2, 2, 3.7][i >> 1],
+    v: 0,
+    ground: true,
+    low: false,
+    a: (s * Math.PI) / 2,
+    b: 0,
+    u: { ...empty(), a: (s * Math.PI) / 2 },
+    hp: 100,
+    dashQueued: false,
+    dashWait: 0,
+    dashAngle: 0,
+    recoverAt: 0,
+    dead: 0,
+    safe: 60,
+    shield: 0,
+    charge: 0,
+    cool: 0,
+    reload: 0,
+    slot: 0,
+    ammo: [gear[p.kit][3], 15, 1],
+    streak: 0,
+    helpers: {},
+    path: [],
+    target: null,
+  });
+}
+import { think } from "./bots.ts";
+export function fill(r) {
+  if (!r.ai) return;
+  for (let team of [0, 1])
+    while (r.ps.filter((p) => p.team === team).length < 8) {
+      let seed = 1;
+      while (r.ps.some((p) => p.seed === seed)) seed++;
+      const p = {
+        team,
+        seed,
+        bot: true,
+        id: "ai" + seed,
+        skin: seed % 3,
+        kit: seed % 4,
+        name: [
+          "凌光",
+          "夜航",
+          "潮汐",
+          "猎户",
+          "回声",
+          "雨燕",
+          "氦星",
+          "白鲸",
+          "北辰",
+          "电波",
+          "七海",
+          "余烬",
+          "弧光",
+          "南风",
+          "晨雾",
+          "风铃",
+        ][seed - 1],
+      };
+      r.ps.push(p);
+      spawn(r, p, true);
+    }
+}
+export function begin(r) {
+  Object.assign(r, {
+    phase: "play",
+    ticks: -90,
+    scores: [0, 0],
+    zones: [-1, -1, -1],
+    cap: [0, 0, 0],
+    winner: null,
+    prev: {},
+  });
+  r.ps.forEach((p) => spawn(r, p, true));
+  fill(r);
+  r.lobby();
+  sendState(r);
+}
+export function sendState(r, s = null) {
+  const delta = {},
+    all = !r.prev || s || r.ticks % 60 === 0 || r.phase === "end";
+  for (const p of r.ps) {
+    const nums = [p.x, p.y, p.z, p.a, p.b, p.v].map((v) => +v.toFixed(3));
+    const pack = [
+      ...nums,
+      p.low ? 1 : 0,
+      p.hp,
+      p.dead,
+      p.safe,
+      p.shield,
+      p.reload,
+      p.slot,
+      p.kit,
+      p.ammo[p.slot],
+      p.kills,
+      p.deaths,
+      p.assists,
+      p.score,
+      p.ping || 0,
+      p.ground ? 1 : 0,
+      p.ammo[2] ? 0 : Math.max(0, p.resetShield - r.ticks),
+      p.charge,
+      p.dashWait,
+      p.dashAngle,
+      Math.max(0, p.recoverAt - r.ticks),
+    ];
+    if (all || String(pack) !== r.prev[p.id]) delta[p.id] = pack;
+    if (!s) r.prev[p.id] = String(pack);
+  }
+  (s || r).emit("frame", {
+    t: r.ticks,
+    d: delta,
+    s: r.scores,
+    z: r.zones,
+    c: r.cap,
+    w: r.winner,
+    rate: r.rate,
+  });
+}
+function pulse(r, p, id) {
+  const g = gear[id];
+  p.cool = Math.ceil(g[4] * 30);
+  p.ammo[p.slot]--;
+  if (id === 5) {
+    p.shield = 90;
+    r.emit("fx", p.id, id, []);
+    return;
+  }
+  p.safe = 0;
+  const rays = [];
+  for (let i = 0; i < (id === 3 ? 8 : 1); i++) {
+    const dir = forward(
+      p.a + (i ? Math.sin(i * 2.7) * 0.075 : 0),
+      p.b + (i ? Math.cos(i * 2.7) * 0.075 : 0),
+    );
+    const { hit: q, dist } = trace(p, dir, r.ps);
+    let valid =
+      q && !q.safe && !q.shield && (q.team !== p.team || r.mode === "FFA");
+    rays.push([
+      p.x + dir[0] * dist,
+      eye(p) + dir[1] * dist,
+      p.z + dir[2] * dist,
+      valid ? q.id : null,
+    ]);
+    if (!valid) continue;
+    q.hp = Math.max(0, q.hp - g[5]);
+    q.recoverAt = r.ticks + 120;
+    q.helpers[p.id] = r.ticks;
+    if (!q.hp) {
+      q.dead = 90;
+      q.deaths++;
+      p.kills++;
+      p.streak++;
+      p.score += 100;
+      if (r.mode === "TDM") r.scores[p.team]++;
+      for (let a of r.ps)
+        if (a !== p && q.helpers[a.id] >= r.ticks - 180) {
+          a.assists++;
+          a.score += 40;
+        }
+      r.emit("kill", p.id, q.id, p.streak);
+      if (r.mode === "TDM" && r.scores[p.team] >= r.goal) break;
+    }
+  }
+  r.emit("fx", p.id, id, rays);
+}
+function player(r, p) {
+  if (p.off) return;
+  if (p.dead) {
+    if (!--p.dead) spawn(r, p);
+    return;
+  }
+  if (p.bot) think(r, p);
+  else if (Date.now() - p.last > 450)
+    p.u = { ...empty(), a: p.a, b: p.b, slot: p.slot };
+  const u = p.u;
+  p.a = u.a;
+  p.b = u.b;
+  if (p.dashWait) p.dashWait--;
+  if (p.dashQueued && !p.dashWait && p.ground) {
+    p.dashWait = dashCooldown;
+    p.dashAngle = u.a + (u.f || u.r ? Math.atan2(u.r, u.f) : 0);
+  }
+  p.dashQueued = false;
+  if (p.hp < 100 && r.ticks >= p.recoverAt && (r.ticks - p.recoverAt) % 3 === 0)
+    p.hp = Math.min(100, p.hp + 2);
+  move(p, u, 1 / 30);
+  for (let k of ["safe", "shield", "cool"]) if (p[k]) p[k]--;
+  if (p.slot !== u.slot) {
+    p.slot = u.slot;
+    p.reload = 0;
+    p.cool = Math.min(p.cool, 6);
+  }
+  const id = [p.kit, 4, 5][p.slot],
+    max = gear[id][3];
+  if (!p.ammo[2] && !p.shield && r.ticks >= p.resetShield) p.ammo[2] = 1;
+  if (id !== 2 || !u.fire || p.reload || u.reload) p.charge = 0;
+  if (p.reload) {
+    if (!--p.reload) p.ammo[p.slot] = max;
+    return;
+  }
+  if (id !== 5 && ((u.reload && p.ammo[p.slot] < max) || !p.ammo[p.slot])) {
+    p.reload = 42;
+    return;
+  }
+  if (u.fire && !p.cool && p.ammo[p.slot]) {
+    if (id === 2 && ++p.charge < 10) return;
+    p.charge = 0;
+    pulse(r, p, id);
+    if (id === 5) {
+      p.resetShield = r.ticks + 210;
+      p.cool = 10;
+    }
+  }
+}
+function capture(r) {
+  zones.forEach(([x, z], i) => {
+    const near = r.ps.filter(
+      (p) =>
+        !p.dead && !p.off && p.y > -0.2 && Math.hypot(p.x - x, p.z - z) <= 3.5,
+    );
+    let v = near.some((p) => !p.team) ? 1 : 0;
+    if (near.some((p) => p.team)) v--;
+    r.cap[i] = Math.max(-75, Math.min(75, r.cap[i] + v));
+    if (Math.abs(r.cap[i]) === 75) r.zones[i] = Number(r.cap[i] < 0);
+    if (!r.cap[i]) r.zones[i] = -1;
+    if (r.ticks % 30 === 0 && r.zones[i] >= 0) {
+      r.scores[r.zones[i]]++;
+      near.filter((p) => p.team === r.zones[i]).forEach((p) => (p.score += 10));
+    }
+  });
+}
+function winner(r) {
+  if (r.mode === "FFA") {
+    let [a, b] = [...r.ps].sort((a, b) => b.kills - a.kills);
+    if (
+      a.kills >= r.goal ||
+      (r.ticks >= r.duration * 30 && a.kills > (b?.kills ?? -1))
+    )
+      return a.id;
+  } else {
+    const [a, b] = r.scores;
+    if (a !== b && (Math.max(a, b) >= r.goal || r.ticks >= r.duration * 30))
+      return a > b ? 0 : 1;
+  }
+  return null;
+}
+export function step(r) {
+  r.ticks++;
+  if (r.ticks >= 0) {
+    for (const p of r.ps) {
+      player(r, p);
+      if (
+        r.mode !== "ZONE" &&
+        (r.mode === "TDM" ? r.scores[p.team] : p.kills) >= r.goal
+      )
+        break;
+    }
+    if (r.mode === "ZONE") capture(r);
+    r.winner = winner(r);
+    if (r.winner !== null) {
+      r.phase = "end";
+      sendState(r);
+      r.lobby();
+      return;
+    }
+  }
+  if (r.ticks % 2 === 0) sendState(r);
+}

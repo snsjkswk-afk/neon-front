@@ -1,0 +1,64 @@
+"""Run after npm run build, with Python Playwright + Chromium installed."""
+from playwright.sync_api import sync_playwright
+import subprocess, os,json,time
+server=subprocess.Popen(['node','server/index.ts'],env={**os.environ,'PORT':'3132'})
+try:
+ with sync_playwright() as pw:
+  b=pw.chromium.launch(executable_path=os.getenv("CHROMIUM","/usr/bin/chromium"),args=['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader'])
+  last={};ids={};seen={};errors=[]
+  def observe(idx,data):
+   if not isinstance(data,str) or not data.startswith('42['):return
+   m=json.loads(data[2:])
+   if m[0]=='identity':ids[idx]=m[1]
+   if m[0]=='frame':
+    for k,v in m[1]['d'].items():
+     last[k]=v;seen.setdefault((idx,k),[]).append(v[0])
+  def page(i):
+   p=b.new_page(viewport=dict(width=640,height=420))
+   p.on('websocket',lambda ws:ws.on('framereceived',lambda data:observe(i,data)))
+   p.on('pageerror',lambda e:errors.append(str(e)))
+   p.on('console',lambda m:errors.append(m.text[:250]) if m.type=='error' else None)
+   p.add_init_script("localStorage.nf=JSON.stringify({quality:0})")
+   p.goto('http://127.0.0.1:3132')
+   p.wait_for_selector('#online:has-text("在线")',state='attached')
+   return p
+  def click(p,a):print('click',a);p.locator('[data-act="'+a+'"]').first.evaluate('e=>e.click()')
+  a=page(0);click(a,'create');a.select_option('#difficulty','-1');a.select_option('#goal','1');click(a,'make')
+  a.wait_for_selector('h2:has-text("房间")')
+  code=a.locator('h2').inner_text()[-6:]
+  p=page(1);click(p,'join');p.fill('#code',code);click(p,'enter');click(p,'ready')
+  a.wait_for_selector('td:has-text("已准备")');click(a,'start')
+  for q in [a,p]:q.wait_for_selector('#health:has-text("100")')
+  a.wait_for_timeout(3100)
+  for i,q in enumerate([a,p]):
+   q.bring_to_front()
+   q.keyboard.down('w')
+   for j in range(40):
+    q.wait_for_timeout(300)
+    xs=seen.get((1-i,ids[i]),[0])
+    if max(xs)-min(xs)>2:break
+   q.keyboard.up('w')
+  a.wait_for_timeout(800)
+  for i in [0,1]:
+   xs=seen[i,ids[1-i]]
+   print(i,ids[i],len(xs),min(xs),max(xs))
+   assert max(xs)-min(xs)>1
+  before=ids[1];p.reload();p.wait_for_selector('#health:has-text("100")')
+  assert ids[1]==before
+  print('reload passed',errors)
+  a.bring_to_front()
+  a.mouse.click(320,210)
+  a.wait_for_timeout(300)
+  assert a.evaluate('!!document.pointerLockElement')
+  a.mouse.down()
+  a.wait_for_timeout(2000);print("frame",last,errors,a.evaluate("document.body.innerText.slice(-230)"))
+  a.wait_for_selector('h2:has-text("胜利")',timeout=20000)
+  a.mouse.up()
+  p.wait_for_selector('h2:has-text("战败")')
+  click(a,'start')
+  for q in [a,p]:q.wait_for_selector('#hud:not([hidden])')
+  print('score and rematch passed',errors)
+  assert not errors
+  b.close()
+finally:
+ server.terminate()

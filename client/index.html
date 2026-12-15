@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>NEON FRONT · 霓虹前线</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="world"></canvas>
+    <div id="menu">
+      <header>
+        <div class="brand">
+          <svg viewBox="0 0 68 40">
+            <path
+              fill="currentColor"
+              d="M0 39 17 1H30L40 20 48 1H61L44 39H32L22 20 13 39Z"
+            />
+            <path fill="#ff6431" d="M50 39 61 15H68L57 39Z" /></svg
+          >霓虹前线
+        </div>
+        <div class="profile">
+          <small id="online"></small><i id="avatar">✦</i
+          ><input
+            id="name"
+            maxlength="12"
+            title="编辑昵称"
+            aria-label="昵称"
+          /><span>✎</span>
+        </div>
+      </header>
+      <main>
+        <div class="eyebrow">
+          <b></b> 08 &nbsp; VS &nbsp; 08 &nbsp; / &nbsp; ONLINE ARENA
+        </div>
+        <h1>NEON<br /><em>FRONT</em></h1>
+        <nav>
+          <button data-act="quick" class="primary">
+            <span>快速开始</span><strong>❯❯</strong>
+          </button>
+          <div class="pair">
+            <button data-act="create">＋　创建房间</button
+            ><button data-act="join">↗　加入房间</button>
+          </div>
+          <button data-act="list">☰　房间列表</button>
+          <div class="pair">
+            <button data-act="skin">♙　角色选择</button
+            ><button data-act="kit">◇　装备配置</button>
+          </div>
+          <button data-act="settings">⚙　游戏设置</button>
+        </nav>
+      </main>
+      <div class="tag">
+        <div>OPERATOR　 /　0<span id="skinNo">1</span></div>
+        <b id="heroName">霜降</b> <span id="kitName"></span>
+      </div>
+      <footer>
+        <span>NF　 //　 <b>01</b>　 霓虹港湾　 ·　 NEON HARBOR</span
+        ><span>F11　全屏　　 F3　性能　　 V.1.0</span>
+      </footer>
+    </div>
+    <div id="hud" hidden>
+      <canvas id="radar" width="204" height="144"></canvas>
+      <div id="top"></div>
+      <div id="feed"></div>
+      <div id="cross"></div>
+      <div id="hit" hidden>╳</div>
+      <div id="notice"></div>
+      <div id="health"></div>
+      <div id="ammo"></div>
+      <div id="log"></div>
+      <input id="chat" maxlength="70" placeholder="输入消息，回车发送" hidden />
+    </div>
+    <div id="board" hidden></div>
+    <div id="overlay" hidden></div>
+    <div id="toast" hidden></div>
+    <pre id="debug" hidden></pre>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
