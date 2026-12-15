@@ -184,7 +184,6 @@ io.on("connection", (s) => {
         bot: false,
         ping: 0,
       };
-      if (!h.length) a.host = b.id;
       a.ps.push(b);
       if (a.phase !== "lobby") {
         const bot = a.ps.find((q) => q.bot && q.team === team);
@@ -196,6 +195,8 @@ io.on("connection", (s) => {
     p = b;
     p.sid = s.id;
     p.off = false;
+    // The last player to disconnect may still hold the host seat during grace.
+    if (!humans(r).some((q) => q.id === r.host && !q.off)) r.host = p.id;
     s.join(r.code);
     s.emit("identity", p.id, p.token, r.code);
     if (o.quick && r.phase === "lobby") begin(r);

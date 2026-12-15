@@ -63,3 +63,46 @@ test(
     assert.equal(c.room.phase, "lobby");
   },
 );
+
+test(
+  "first player back after a full disconnect hosts the room and keeps it",
+  { timeout: 8000 },
+  async (t) => {
+    const server = spawn(process.execPath, ["server/index.ts"], {
+      env: { ...process.env, PORT: "3211" },
+    });
+    t.after(() => server.kill());
+    await once(server.stdout, "data");
+    async function join(options) {
+      const socket = io("http://127.0.0.1:3211", { transports: ["websocket"] });
+      t.after(() => socket.close());
+      const identity = once(socket, "identity"),
+        state = once(socket, "room");
+      socket.emit("enter", options);
+      const [id, token, code] = await identity;
+      const [room] = await state;
+      return { socket, id, token, code, room };
+    }
+    const a = await join({ create: true });
+    const b = await join({ code: a.code });
+    const transfer = once(b.socket, "room");
+    a.socket.close();
+    assert.equal((await transfer)[0].host, b.id);
+    b.socket.close();
+    // Wait for the last connection to close before restoring the first seat.
+    await wait(100);
+    const first = await join({ code: a.code, resume: a.token });
+    assert.equal(first.id, a.id);
+    assert.ok(first.room.ps.find((q) => q.id === b.id).off);
+    assert.equal(first.room.host, a.id);
+    const second = await join({ code: b.code, resume: b.token });
+    assert.equal(second.room.host, a.id);
+    assert.equal(second.room.ps.length, 2);
+    const ready = once(second.socket, "room");
+    second.socket.emit("cmd", "ready");
+    assert.ok((await ready)[0].ps.find((q) => q.id === b.id).ready);
+    const started = once(second.socket, "room");
+    first.socket.emit("cmd", "start");
+    assert.equal((await started)[0].phase, "play");
+  },
+);
