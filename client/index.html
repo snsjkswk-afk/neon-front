@@ -21,7 +21,8 @@
           >霓虹前线
         </div>
         <div class="profile">
-          <small id="online"></small><i id="avatar">✦</i
+          <button data-act="career" id="level">LV 1</button
+          ><small id="online"></small><i id="avatar">✦</i
           ><input
             id="name"
             maxlength="12"
@@ -43,12 +44,18 @@
             <button data-act="create">＋　创建房间</button
             ><button data-act="join">↗　加入房间</button>
           </div>
-          <button data-act="list">☰　房间列表</button>
+          <div class="pair">
+            <button data-act="hot" class="hotspot">◎　移动热点</button>
+            <button data-act="list">☰　房间列表</button>
+          </div>
           <div class="pair">
             <button data-act="skin">♙　角色选择</button
-            ><button data-act="kit">◇　装备配置</button>
+            ><button data-act="kit">◇　装备仓库</button>
           </div>
-          <button data-act="settings">⚙　游戏设置</button>
+          <div class="pair">
+            <button data-act="modes">◈　模式选择</button
+            ><button data-act="settings">⚙　游戏设置</button>
+          </div>
         </nav>
       </main>
       <div class="tag">
@@ -57,7 +64,7 @@
       </div>
       <footer>
         <span>NF　 //　 <b>01</b>　 霓虹港湾　 ·　 NEON HARBOR</span
-        ><span>F11　全屏　　 F3　性能　　 V.1.0</span>
+        ><span>F11　全屏　　 F3　性能　　 V.2.0</span>
       </footer>
     </div>
     <div id="hud" hidden>
@@ -65,7 +72,12 @@
       <div id="top"></div>
       <div id="feed"></div>
       <div id="cross"></div>
+      <div id="impact" hidden></div>
+      <div id="damage"></div>
+      <div id="call" hidden></div>
+      <div id="recap" hidden></div>
       <div id="hit" hidden>╳</div>
+      <div id="medal"></div>
       <div id="notice"></div>
       <div id="health"></div>
       <div id="ammo"></div>
@@ -74,6 +86,7 @@
     </div>
     <div id="board" hidden></div>
     <div id="overlay" hidden></div>
+    <div id="network" hidden>连接中断 · 正在尝试恢复</div>
     <div id="toast" hidden></div>
     <pre id="debug" hidden></pre>
     <script type="module" src="/src/main.ts"></script>

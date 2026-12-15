@@ -1,0 +1,37 @@
+
+> neon-front@2.0.0 test
+> node --test tests/*.test.ts
+
+Delayed movement in ms 247
+✔ delayed input and snapshot delivery (80 ms each way) (3689.3656ms)
+✔ 1 + 15 TDM score, finish, restart (61.9796ms)
+✔ 1 + 15 ZONE score, finish, restart (74.6713ms)
+✔ 1 + 15 FFA score, finish, restart (46.397ms)
+✔ 1 + 15 HOT score, finish, restart (57.4525ms)
+✔ respawn at 90 ticks (0.8606ms)
+✔ dash travels 4.2 m, respects cooldown and walls (1.6301ms)
+✔ a second hit restarts recovery and health caps at 100 (4.6229ms)
+✔ hotspot scores only exclusive control and rotates at 45 seconds (1.2186ms)
+✔ team rally is bounded, expires, and clears on restart (6.334ms)
+✔ report counts actual health lost, keeps best streak, resets on restart (1.6635ms)
+✔ room isolation, teams, resume, host transfer and movement (4193.4414ms)
+✔ slide requires momentum and ends on release (5.0148ms)
+✔ jump pad reaches upper deck; low crate can be vaulted (0.5337ms)
+✔ core follows holder and resets on elimination (0.6727ms)
+✔ escort moves, contest stops, delivery grants bonus (0.3053ms)
+✔ timed challenge ends on clock and supports draw (0.2082ms)
+✔ training only creates five passive targets (6.9971ms)
+✔ local XP, daily reward and equipment progress are idempotent (14.1944ms)
+✔ 日落 independent geometry and 16-player simulation (50.6596ms)
+✔ 天际都市 independent geometry and 16-player simulation (36.5903ms)
+✔ 极地基地 independent geometry and 16-player simulation (36.7784ms)
+✔ training targets fit all arena layouts (1.424ms)
+✔ floor, wall, pulse, jump and steps (2.351ms)
+ℹ tests 24
+ℹ suites 0
+ℹ pass 24
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4449.0303

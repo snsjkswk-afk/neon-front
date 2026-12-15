@@ -6,9 +6,24 @@ export function audio(o) {
     return;
   }
   ctx = new AudioContext();
+  let beat = 0;
   setInterval(() => {
-    if (ctx.state === "running") tone(65.4, 3, 0.018, 0, true, "sine");
-  }, 3000);
+    if (ctx.state !== "running" || document.hidden) return;
+    if (!document.getElementById("menu").hidden) {
+      const notes = [130.81, 196, 261.63, 293.66, 110, 164.81, 220, 196];
+      tone(notes[beat++ % 8], 1.35, 0.043, Math.sin(beat) * 0.4, true, "sine");
+    } else if (!document.getElementById("hud").hidden && beat++ % 4 === 0) {
+      tone(
+        54 + Math.random() * 7,
+        2.5,
+        0.045,
+        Math.sin(beat),
+        false,
+        "sine",
+        true,
+      );
+    }
+  }, 550);
 }
 export function tone(
   f = 720,
@@ -17,6 +32,7 @@ export function tone(
   pan = 0,
   music = false,
   type = "triangle",
+  ambient = false,
 ) {
   if (!ctx) return;
   const a = ctx.createOscillator(),
@@ -28,7 +44,8 @@ export function tone(
   a.frequency.setValueAtTime(f, t);
   a.frequency.exponentialRampToValueAtTime(f * (music ? 1.002 : 0.37), t + d);
   g.gain.setValueAtTime(
-    0.00001 + v * opts.master * (music ? opts.music : opts.fx),
+    0.00001 +
+      v * opts.master * (ambient ? opts.ambient : music ? opts.music : opts.fx),
     t,
   );
   g.gain.exponentialRampToValueAtTime(0.00001, t + d);

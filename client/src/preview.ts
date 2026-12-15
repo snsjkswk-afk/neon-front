@@ -1,0 +1,64 @@
+import * as T from "three";
+import { device } from "./models";
+import { gear } from "../../shared/world.ts";
+const cached = new Map(),
+  scene = new T.Scene(),
+  camera = new T.PerspectiveCamera(30, 940 / 310, 0.02, 10);
+camera.position.z = 1.2;
+const sun = new T.DirectionalLight(0xd0faff, 3.8);
+sun.position.set(2, 5, 2);
+scene.add(sun, new T.HemisphereLight(0xeeeeff, 0x8890b0, 2.1));
+let renderer,
+  raf = 0;
+export function preview(id) {
+  const canvas = document.getElementById("turntable") as HTMLCanvasElement;
+  const ctx = canvas.getContext("2d");
+  renderer ??= new T.WebGLRenderer({ alpha: true, antialias: true });
+  renderer.setSize(canvas.width, canvas.height, false);
+  canvas.dataset.id = id;
+  if (!cached.has(id)) {
+    const g = device(id, "preview");
+    cached.set(id, g);
+    scene.add(g);
+  }
+  for (const [k, m] of cached) m.visible = k === id;
+  const model = cached.get(id);
+  const button = document.querySelector(
+    '[data-act="equip"]',
+  ) as HTMLButtonElement;
+  button.disabled = id > 3;
+  button.textContent = id > 3 ? "固定随身装备" : "装备 " + gear[id][0];
+  document
+    .querySelectorAll("[data-act^='preview:']")
+    .forEach((el: any) =>
+      el.classList.toggle("active", el.dataset.act === "preview:" + id),
+    );
+  let angle = 1.22,
+    tilt = 0.18,
+    last = null;
+  canvas.onpointerdown = (e) => {
+    last = [e.clientX, e.clientY];
+    canvas.setPointerCapture(e.pointerId);
+  };
+  canvas.onpointermove = (e) => {
+    if (!last) return;
+    angle += (e.clientX - last[0]) * 0.013;
+    tilt += (e.clientY - last[1]) * 0.012;
+    last = [e.clientX, e.clientY];
+  };
+  canvas.onlostpointercapture = () => (last = null);
+  cancelAnimationFrame(raf);
+  let prev = 0;
+  function draw(ms) {
+    if (!canvas.isConnected || !canvas.offsetWidth) return;
+    raf = requestAnimationFrame(draw);
+    if (ms - prev < 32) return;
+    prev = ms;
+    model.rotation.set(tilt, angle, 0.04);
+    model.userData.update(ms / 1000, gear[id][3], 1, 0);
+    renderer.render(scene, camera);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(renderer.domElement, 0, 0);
+  }
+  raf = requestAnimationFrame(draw);
+}

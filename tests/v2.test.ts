@@ -1,0 +1,127 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { move, layout, pads } from "../shared/world.ts";
+import { begin, step } from "../server/match.ts";
+import { settle, fresh, level } from "../client/src/career.ts";
+function game(mode, map = "日落", ai = false) {
+  const r = {
+    mode,
+    map,
+    ai,
+    goal: 5,
+    duration: 60,
+    difficulty: 3,
+    ps: (ai ? [0] : [0, 1]).map((team) => ({ id: String(team), team, kit: 0 })),
+    emit() {},
+    lobby() {},
+  };
+  begin(r);
+  r.ticks = 0;
+  return r;
+}
+test("slide requires momentum and ends on release", () => {
+  const p = game("TDM").ps[0],
+    u = { ...p.u, f: 1, run: true };
+  for (let i = 0; i < 8; i++) move(p, u, 1 / 30);
+  move(p, { ...u, low: true }, 1 / 30);
+  assert.ok(p.slide > 0.5);
+  move(p, u, 1 / 30);
+  assert.equal(p.slide, 0);
+  move(p, { ...u, low: true }, 1 / 30);
+  assert.equal(p.slide, 0);
+});
+test("jump pad reaches upper deck; low crate can be vaulted", () => {
+  const p = game("TDM").ps[0];
+  [p.x, p.z] = pads[0];
+  move(p, { ...p.u, jump: true }, 1 / 30);
+  assert.ok(p.v > 12);
+  Object.assign(p, { x: -19, z: -2, v: 0, ground: true, y: 0 });
+  for (let i = 0; i < 18; i++) move(p, { ...p.u, f: 1, jump: i === 0 }, 1 / 30);
+  assert.ok(p.x > -18.5 && p.y >= 1.3);
+});
+test("core follows holder and resets on elimination", () => {
+  const r = game("CORE"),
+    p = r.ps[0];
+  p.x = 0;
+  r.ticks = 28;
+  step(r);
+  assert.equal(r.object.holder, p.id);
+  assert.equal(r.scores[0], 1);
+  p.x = 2;
+  step(r);
+  assert.equal(r.object.x, 2);
+  p.dead = 90;
+  step(r);
+  assert.equal(r.object.holder, null);
+});
+test("escort moves, contest stops, delivery grants bonus", () => {
+  const r = game("ESCORT"),
+    [p, q] = r.ps;
+  p.x = 0;
+  step(r);
+  const x = r.object.x;
+  assert.ok(x > 0);
+  q.x = 0;
+  step(r);
+  assert.equal(r.object.x, x);
+  assert.ok(r.contested);
+  p.x = r.object.x = 22.99;
+  step(r);
+  assert.equal(r.winner, 0);
+});
+test("timed challenge ends on clock and supports draw", () => {
+  const r = game("TIME");
+  r.ticks = 1799;
+  step(r);
+  assert.equal(r.winner, -1);
+});
+test("training only creates five passive targets", () => {
+  const r = game("TRAIN", "极地基地", true);
+  assert.equal(r.ps.length, 6);
+  for (let i = 0; i < 110; i++) step(r);
+  assert.ok(r.ps.every((p) => !p.u.fire && p.hp === 100));
+});
+test("local XP, daily reward and equipment progress are idempotent", () => {
+  const p = { kit: 1, score: 100, best: 3, assists: 0, kills: 3 },
+    c = fresh();
+  const r = { mode: "TDM", matchId: "a" };
+  assert.equal(settle(c, r, p, true, "day"), 210);
+  assert.equal(settle(c, r, p, true, "day"), 0);
+  r.matchId = "b";
+  assert.equal(settle(c, r, p, true, "day"), 130);
+  assert.equal(level(c), 2);
+  r.matchId = "c";
+  assert.equal(settle(c, r, p, true, "day"), 250);
+  assert.ok(c.badges.includes("三连胜"));
+  assert.equal(c.mastery[1], 15);
+  assert.equal(settle(c, { mode: "TRAIN", matchId: "d" }, p, true), 0);
+});
+for (const map of ["日落", "天际都市", "极地基地"])
+  test(map + " independent geometry and 16-player simulation", () => {
+    const r = game("FUN", map, true);
+    assert.equal(r.ps.length, 16);
+    if (map !== "日落") assert.notDeepEqual(layout(map), layout("日落"));
+    for (let i = 0; i < 520 && r.phase === "play"; i++) step(r);
+    assert.ok(
+      r.ps.every((p) => Number.isFinite(p.x + p.y + p.z) && p.y >= -3.5),
+    );
+    assert.ok(r.ps.some((p) => p.x > -15 && p.x < 15));
+  });
+
+test("training targets fit all arena layouts", () => {
+  for (const map of ["日落", "天际都市", "极地基地"]) {
+    const r = game("TRAIN", map, true);
+    for (const p of r.ps) {
+      assert.ok(
+        !layout(map).some(
+          (b) =>
+            b.y + b.h / 2 > 0 &&
+            b.y - b.h / 2 < 1.82 &&
+            Math.abs(p.x - b.x) < b.w / 2 + 0.34 &&
+            Math.abs(p.z - b.z) < b.d / 2 + 0.34,
+        ),
+        map + " " + p.id,
+      );
+    }
+  }
+});

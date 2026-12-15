@@ -49,11 +49,60 @@ for (const s of [-1, 1]) {
   for (let z of [-5, 5]) solid(s * 30, 1.6, z, 7, 3.2, 0.5, "wall");
   solid(s * 32, 1.6, 0, 0.5, 3.2, 5, "wall");
 }
+const fixed = blocks.filter((b) => !["car", "cargo", "crate"].includes(b.k));
+function district(rows: number[][]) {
+  const list = fixed.slice();
+  for (const s of [-1, 1])
+    for (const [x, z, w, h, d] of rows)
+      list.push({
+        x: x * s,
+        z: z * (Math.abs(z) < 6 ? s : 1),
+        w,
+        h,
+        d,
+        y: h / 2,
+        k: h < 1.6 ? "crate" : "cargo",
+      });
+  return list;
+}
+const skyDeck = district([
+  [5, 5, 5, 3.5, 2],
+  [12, 2.6, 2, 1.35, 3],
+  [21, 7, 6, 3, 2],
+  [25, -9, 2, 4, 8],
+  [9, -16, 2, 4, 7],
+  [17, -19, 6, 1.35, 2],
+  [4, 20, 3, 1.35, 2],
+  [27, 20, 3, 3, 2],
+]);
+const polar = district([
+  [9, 4, 8, 2.8, 2],
+  [20, 3, 4, 1.35, 2],
+  [23, -14, 3, 3.6, 7],
+  [15, -17, 5, 3, 3],
+  [5, -20, 2, 1.35, 4],
+  [5, -6, 2, 1.4, 2],
+  [17, 9, 3, 3.4, 4],
+  [13, 21, 6, 2.8, 2],
+]);
+export const layout = (map?: string) =>
+  map === "天际都市" ? skyDeck : map === "极地基地" ? polar : blocks;
 export const zones = [
   [0, -18],
   [0, 0],
   [0, 15],
 ];
+export const rotationTicks = 45 * 30;
+export function hotspot(tick: number) {
+  const t = Math.max(0, tick);
+  const round = Math.floor(t / rotationTicks);
+  const order = [1, 0, 2];
+  return {
+    index: order[round % 3],
+    next: order[(round + 1) % 3],
+    seconds: 45 - Math.floor((t % rotationTicks) / 30),
+  };
+}
 export const gear = [
   ["NOVA-7", "脉冲", 0x55bdff, 30, 0.14, 24, "✦"],
   ["VOLT", "电弧", 0xbf72ff, 44, 0.085, 15, "ϟ"],
@@ -68,20 +117,75 @@ export const eye = (p: any) => p.y + (p.low ? 1 : 1.55);
 export function forward(a: number, b: number) {
   return [Math.sin(a) * Math.cos(b), Math.sin(b), -Math.cos(a) * Math.cos(b)];
 }
+export const rallyLifetime = 270,
+  rallyCooldown = 90;
+export const pads = [
+  [0, -12.5],
+  [-12, 10],
+  [12, 10],
+];
 export const dashCooldown = 120;
 export const dashTicks = 7;
 export function move(p: any, u: any, dt: number) {
   const rushing = p.dashWait > dashCooldown - dashTicks;
+  p.slide = Math.max(0, (p.slide || 0) - dt);
+  p.slideWait = Math.max(0, (p.slideWait || 0) - dt);
+  if (
+    !rushing &&
+    p.ground &&
+    u.low &&
+    !p.low &&
+    u.run &&
+    u.f > 0 &&
+    !p.slideWait &&
+    p.pace > 0.75
+  ) {
+    p.slide = 0.57;
+    p.slideWait = 1.55;
+    p.slideAngle = u.a;
+  }
+  if (rushing || u.jump || !u.low) p.slide = 0;
+  if (p.slide) u = { ...u, a: p.slideAngle, f: 1, r: 0 };
   if (rushing) u = { ...u, a: p.dashAngle, f: 1, r: 0, jump: false };
+  const moving = !!(u.f || u.r);
+  if (moving) {
+    p.travel = u.a + Math.atan2(u.r, u.f);
+  }
+  p.pace = rushing
+    ? 0
+    : Math.max(0, Math.min(1, (p.pace || 0) + (moving ? 9 : -14) * dt));
+  if (!moving && p.pace) u = { ...u, a: p.travel, f: 1, r: 0 };
   const { a } = u,
     v =
-      ((rushing ? 18 : u.low ? 2.85 : u.run ? 8.6 : 5.9) * dt) /
+      ((rushing
+        ? 18
+        : p.slide
+          ? 6 + 13 * p.slide
+          : p.pace * (u.low ? 2.85 : u.run ? 8.6 : 5.9)) *
+        dt) /
       Math.max(1, Math.hypot(u.f, u.r));
   p.low = u.low;
-  if (p.ground && u.jump) p.v = 7.4;
-  p.v -= 21 * dt;
+  if (p.ground && u.jump) {
+    const vault =
+      u.f > 0 &&
+      layout(p.map).some(
+        (b) =>
+          ["car", "crate"].includes(b.k) &&
+          b.y + b.h / 2 - p.y > 0 &&
+          b.y + b.h / 2 - p.y < 1.55 &&
+          Math.abs(p.x + Math.sin(a) * 1.25 - b.x) < b.w / 2 + 0.3 &&
+          Math.abs(p.z - Math.cos(a) * 1.25 - b.z) < b.d / 2 + 0.3,
+      );
+    p.v =
+      p.y === 0 && pads.some(([x, z]) => Math.hypot(p.x - x, p.z - z) < 1.45)
+        ? 13.3
+        : vault
+          ? 8.6
+          : 7.4;
+  }
+  p.v -= (p.gravity || 21) * dt;
   const h = p.low ? 1.25 : 1.82;
-  const near = blocks.filter(
+  const near = layout(p.map).filter(
     (b) =>
       Math.abs(p.x - b.x) < b.w / 2 + 1 && Math.abs(p.z - b.z) < b.d / 2 + 1,
   );
@@ -152,7 +256,8 @@ export function ray(x: number, y: number, z: number, dir: number[], b: Block) {
 export function trace(p: any, dir: number[], players: any[]) {
   let dist = 90,
     hit = null;
-  for (const b of blocks) dist = Math.min(dist, ray(p.x, eye(p), p.z, dir, b));
+  for (const b of layout(p.map))
+    dist = Math.min(dist, ray(p.x, eye(p), p.z, dir, b));
   for (const q of players) {
     if (q === p || q.dead || q.off) continue;
     const h = q.low ? 1.25 : 1.86;

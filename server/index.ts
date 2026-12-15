@@ -1,3 +1,4 @@
+import { rally } from "./bots.ts";
 import express from "express";
 import { createServer } from "node:http";
 import { Server } from "socket.io";
@@ -39,16 +40,30 @@ function make(opt: any) {
   const r: any = {
     code,
     private: !!opt.private,
-    mode: one(opt.mode, ["TDM", "ZONE", "FFA"]),
+    gravity: one(opt.gravity, [12, 8, 16]),
+    mode: one(opt.mode, [
+      "TDM",
+      "ZONE",
+      "FFA",
+      "HOT",
+      "CORE",
+      "ESCORT",
+      "TIME",
+      "FUN",
+      "TRAIN",
+    ]),
     duration: one(opt.duration, [600, 60, 180, 300, 900]),
     goal: one(opt.goal, [100, 1, 5, 20, 50, 150]),
     ai: opt.ai !== false,
-    difficulty: one(opt.difficulty, [1, 0, 2]),
-    map: one(opt.map, ["日落", "深夜"]),
+    difficulty: one(opt.difficulty, [1, 0, 2, 3]),
+    map: one(opt.map, ["日落", "深夜", "天际都市", "极地基地"]),
     phase: "lobby",
     ps: [],
     emit: (...args) => io.to(code).emit(...args),
   };
+  if (r.mode === "TRAIN")
+    Object.assign(r, { private: true, ai: true, goal: 9999, duration: 600 });
+  if (r.mode === "TIME") r.duration = 60;
   rooms.set(code, r);
   r.lobby = () =>
     r.emit("room", {
@@ -56,6 +71,7 @@ function make(opt: any) {
       emit: undefined,
       lobby: undefined,
       prev: undefined,
+      calls: undefined,
       ps: r.ps.map((p) => ({
         id: p.id,
         name: p.name,
@@ -129,17 +145,32 @@ io.on("connection", (s) => {
       if (!b) return s.emit("home");
       io.sockets.sockets.get(b.sid)?.disconnect(true);
     } else {
+      const quickMode = one(o.mode, [
+        "TDM",
+        "ZONE",
+        "FFA",
+        "HOT",
+        "CORE",
+        "ESCORT",
+        "TRAIN",
+        "TIME",
+        "FUN",
+      ]);
       if (o.quick)
         a = [...rooms.values()].find(
           (q) =>
             !q.private &&
             q.phase === "play" &&
-            q.mode === "TDM" &&
+            q.mode === quickMode &&
+            (!o.map || q.map === o.map) &&
             humans(q).length < 16,
         );
-      if (o.create || (o.quick && !a)) a = make(o.quick ? {} : o);
+      if (o.create || (o.quick && !a))
+        a = make(o.quick ? { mode: quickMode, map: o.map } : o);
       if (!a) return error("房间不存在");
+      if (a.phase === "end") return error("本局已结束，等待房主重开");
       let h = humans(a);
+      if (a.mode === "TRAIN" && h.length) return error("训练场仅限单人");
       if (h.length >= 16) return error("房间已满");
       let team = Number(h.filter((q) => q.team === 0).length > h.length / 2);
       b = {
@@ -171,6 +202,9 @@ io.on("connection", (s) => {
     else {
       r.lobby();
       if (r.phase !== "lobby") sendState(r, s);
+      const activeCall = r.calls?.[p.team];
+      if (r.phase === "play" && activeCall && activeCall.until > r.ticks)
+        s.emit("rally", activeCall);
     }
   });
   s.on("cmd", (k, v) => {
@@ -180,6 +214,7 @@ io.on("connection", (s) => {
       r.emit("chat", p.name + "　" + clean(v, 70));
       return;
     }
+    if (r.mode === "TRAIN" && k === "team") return;
     if (r.phase === "lobby") {
       if (
         k === "team" &&
@@ -215,6 +250,14 @@ io.on("connection", (s) => {
       }
     }
     r.lobby();
+  });
+  s.on("rally", () => {
+    if (!p || p.sid !== s.id) return;
+    const call = rally(r, p);
+    if (!call) return;
+    for (const mate of humans(r))
+      if (mate.team === p.team && !mate.off)
+        io.to(mate.sid).emit("rally", call);
   });
   s.on("dash", () => {
     if (

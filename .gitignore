@@ -3,6 +3,16 @@ node_modules
 .venv/
 
 dist/
+*.zip
 *.log
 .workbuddy/
-
+neon-front-portfolio/
+.npmrc
+.env.*
+!.env.example
+Dev-Venv.cmd
+__pycache__/
+tests/results/
+*.jpg
+!preview.jpg
+!screens/*.jpg

@@ -5,13 +5,23 @@ import {
   eye,
   gear,
   zones,
+  hotspot,
   dashCooldown,
 } from "../shared/world.ts";
 export const empty = () => ({ f: 0, r: 0, a: 0, b: 0, slot: 0 });
 export function spawn(r, p, reset = false) {
   let s = p.team ? -1 : 1,
     i = r.ps.filter((q) => q.team === p.team).indexOf(p);
-  if (reset) Object.assign(p, { kills: 0, deaths: 0, assists: 0, score: 0 });
+  if (reset)
+    Object.assign(p, {
+      kills: 0,
+      deaths: 0,
+      assists: 0,
+      score: 0,
+      damage: 0,
+      best: 0,
+      objective: 0,
+    });
   Object.assign(p, {
     x: -s * (28.2 + (i % 2) * 1.6),
     y: 0,
@@ -22,7 +32,14 @@ export function spawn(r, p, reset = false) {
     a: (s * Math.PI) / 2,
     b: 0,
     u: { ...empty(), a: (s * Math.PI) / 2 },
+    map: r.map,
+    gravity: r.mode === "FUN" ? (r.gravity ?? 12) : 21,
     hp: 100,
+    pace: 0,
+    travel: 0,
+    slide: 0,
+    slideAngle: 0,
+    slideWait: 0,
     dashQueued: false,
     dashWait: 0,
     dashAngle: 0,
@@ -38,14 +55,26 @@ export function spawn(r, p, reset = false) {
     streak: 0,
     helpers: {},
     path: [],
+    retryAt: 0,
+    lastHot: null,
+    stuck: 0,
     target: null,
   });
+  if (r.mode === "TRAIN" && p.bot)
+    Object.assign(p, {
+      x: [-21, -14, -8, 0, 9][i],
+      z: [1.1, 2.4, -1.7, 0, 1.9][i],
+      safe: 15,
+    });
 }
 import { think } from "./bots.ts";
 export function fill(r) {
   if (!r.ai) return;
   for (let team of [0, 1])
-    while (r.ps.filter((p) => p.team === team).length < 8) {
+    while (
+      r.ps.filter((p) => p.team === team).length <
+      (r.mode === "TRAIN" ? (team ? 5 : 1) : 8)
+    ) {
       let seed = 1;
       while (r.ps.some((p) => p.seed === seed)) seed++;
       const p = {
@@ -80,12 +109,18 @@ export function fill(r) {
 }
 export function begin(r) {
   Object.assign(r, {
+    matchId: crypto.randomUUID(),
     phase: "play",
     ticks: -90,
     scores: [0, 0],
+    contested: false,
     zones: [-1, -1, -1],
     cap: [0, 0, 0],
     winner: null,
+    object: ["CORE", "ESCORT"].includes(r.mode)
+      ? { x: 0, z: 0, holder: null, team: -1 }
+      : null,
+    calls: [null, null],
     prev: {},
   });
   r.ps.forEach((p) => spawn(r, p, true));
@@ -120,15 +155,24 @@ export function sendState(r, s = null) {
       p.dashWait,
       p.dashAngle,
       Math.max(0, p.recoverAt - r.ticks),
+      p.damage,
+      p.best,
+      p.objective,
+      ...[p.slide, p.slideWait, p.slideAngle, p.pace, p.travel].map(
+        (n) => +n.toFixed(3),
+      ),
     ];
-    if (all || String(pack) !== r.prev[p.id]) delta[p.id] = pack;
-    if (!s) r.prev[p.id] = String(pack);
+    const snapshot = String(pack);
+    if (all || snapshot !== r.prev[p.id]) delta[p.id] = pack;
+    if (!s) r.prev[p.id] = snapshot;
   }
   (s || r).emit("frame", {
     t: r.ticks,
     d: delta,
     s: r.scores,
     z: r.zones,
+    object: r.object,
+    contested: r.contested,
     c: r.cap,
     w: r.winner,
     rate: r.rate,
@@ -158,8 +202,10 @@ function pulse(r, p, id) {
       eye(p) + dir[1] * dist,
       p.z + dir[2] * dist,
       valid ? q.id : null,
+      valid ? Math.min(q.hp, g[5]) : 0,
     ]);
     if (!valid) continue;
+    p.damage += Math.min(q.hp, g[5]);
     q.hp = Math.max(0, q.hp - g[5]);
     q.recoverAt = r.ticks + 120;
     q.helpers[p.id] = r.ticks;
@@ -168,8 +214,9 @@ function pulse(r, p, id) {
       q.deaths++;
       p.kills++;
       p.streak++;
+      p.best = Math.max(p.best, p.streak);
       p.score += 100;
-      if (r.mode === "TDM") r.scores[p.team]++;
+      if (["TDM", "TIME", "TRAIN", "FUN"].includes(r.mode)) r.scores[p.team]++;
       for (let a of r.ps)
         if (a !== p && q.helpers[a.id] >= r.ticks - 180) {
           a.assists++;
@@ -231,23 +278,98 @@ function player(r, p) {
   }
 }
 function capture(r) {
+  const hot = r.mode === "HOT" ? hotspot(r.ticks).index : -1;
+  if (hot >= 0) r.zones.fill(-1);
   zones.forEach(([x, z], i) => {
+    if (hot >= 0 && i !== hot) return;
     const near = r.ps.filter(
       (p) =>
         !p.dead && !p.off && p.y > -0.2 && Math.hypot(p.x - x, p.z - z) <= 3.5,
     );
     let v = near.some((p) => !p.team) ? 1 : 0;
     if (near.some((p) => p.team)) v--;
+    if (hot >= 0) {
+      r.contested = near.length > 0 && !v;
+      if (v) r.zones[i] = v > 0 ? 0 : 1;
+      if (v && (r.ticks + 1) % 30 === 0) {
+        r.scores[r.zones[i]]++;
+        for (const p of near) {
+          p.score += 10;
+          p.objective += 10;
+        }
+      }
+      return;
+    }
     r.cap[i] = Math.max(-75, Math.min(75, r.cap[i] + v));
     if (Math.abs(r.cap[i]) === 75) r.zones[i] = Number(r.cap[i] < 0);
     if (!r.cap[i]) r.zones[i] = -1;
     if (r.ticks % 30 === 0 && r.zones[i] >= 0) {
       r.scores[r.zones[i]]++;
-      near.filter((p) => p.team === r.zones[i]).forEach((p) => (p.score += 10));
+      near
+        .filter((p) => p.team === r.zones[i])
+        .forEach((p) => {
+          p.score += 10;
+          p.objective += 10;
+        });
     }
   });
 }
+function objective(r) {
+  const o = r.object,
+    live = r.ps.filter((p) => !p.dead && !p.off);
+  const near = live.filter(
+    (p) =>
+      Math.abs(p.y) < 1 &&
+      Math.hypot(p.x - o.x, p.z - o.z) < (r.mode === "CORE" ? 1.8 : 3.8),
+  );
+  if (r.mode === "CORE") {
+    let holder = live.find((p) => p.id === o.holder);
+    if (!holder && o.holder) {
+      o.holder = null;
+      o.team = -1;
+      o.x = o.z = 0;
+      return;
+    }
+    if (!holder)
+      holder = near.sort(
+        (a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z),
+      )[0];
+    if (!holder) return;
+    Object.assign(o, {
+      x: holder.x,
+      z: holder.z,
+      holder: holder.id,
+      team: holder.team,
+    });
+    if ((r.ticks + 1) % 30 === 0) {
+      r.scores[holder.team]++;
+      holder.score += 10;
+      holder.objective += 10;
+    }
+  } else {
+    r.contested =
+      near.some((p) => p.team === 0) && near.some((p) => p.team === 1);
+    o.team = r.contested || !near.length ? -1 : near[0].team;
+    if (o.team < 0) return;
+    o.x += (o.team ? -1 : 1) * 0.068;
+    if ((r.ticks + 1) % 30 === 0) {
+      r.scores[o.team]++;
+      for (const p of near) {
+        p.objective += 10;
+        p.score += 10;
+      }
+    }
+    if (Math.abs(o.x) >= 23) {
+      r.scores[o.team] += 10;
+      o.x = 0;
+    }
+  }
+}
 function winner(r) {
+  if (r.mode === "TIME" || r.mode === "TRAIN") {
+    if (r.ticks < r.duration * 30) return null;
+    return r.scores[0] === r.scores[1] ? -1 : Number(r.scores[1] > r.scores[0]);
+  }
   if (r.mode === "FFA") {
     let [a, b] = [...r.ps].sort((a, b) => b.kills - a.kills);
     if (
@@ -268,12 +390,13 @@ export function step(r) {
     for (const p of r.ps) {
       player(r, p);
       if (
-        r.mode !== "ZONE" &&
+        (r.mode === "TDM" || r.mode === "FFA") &&
         (r.mode === "TDM" ? r.scores[p.team] : p.kills) >= r.goal
       )
         break;
     }
-    if (r.mode === "ZONE") capture(r);
+    if (r.mode === "ZONE" || r.mode === "HOT") capture(r);
+    if (r.object) objective(r);
     r.winner = winner(r);
     if (r.winner !== null) {
       r.phase = "end";

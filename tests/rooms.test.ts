@@ -45,6 +45,18 @@ test(
     await seen;
     await wait(170);
     assert.ok(d.frame.d[a.uid][0] > -28);
+    let teammate = await enter({ code: a.code });
+    let leaked = false;
+    d.on("rally", () => (leaked = true));
+    c.on("rally", () => (leaked = true));
+    const marker = once(teammate, "rally");
+    a.emit("rally");
+    const [mark] = await marker;
+    assert.equal(mark.by, a.uid);
+    await wait(100);
+    assert.equal(leaked, false);
+    teammate.close();
+    await wait(100);
     a.close();
     await wait(100);
     assert.equal(d.room.host, d.uid);

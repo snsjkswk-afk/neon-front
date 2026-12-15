@@ -6,15 +6,44 @@ import { SSAOPass } from "three/addons/postprocessing/SSAOPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { pilot, device, distant } from "./models";
 import { harbor } from "./harbor";
-import { gear, eye, dashCooldown, dashTicks } from "../../shared/world.ts";
+import {
+  trace,
+  layout,
+  gear,
+  eye,
+  dashCooldown,
+  dashTicks,
+} from "../../shared/world.ts";
 export const renderer = new T.WebGLRenderer({
   canvas: document.querySelector("#world")!,
   antialias: true,
   powerPreference: "high-performance",
 });
+renderer.info.autoReset = false;
+let resolution = 1,
+  slow = 0,
+  fast = 0;
+export function adapt(fps) {
+  if (document.hidden || fps < 1) return;
+  slow = fps < 46 ? slow + 1 : 0;
+  fast = fps > 57 ? fast + 1 : 0;
+  const next =
+    slow >= 3
+      ? Math.max(0.72, resolution - 0.1)
+      : fast >= 6
+        ? Math.min(1, resolution + 0.05)
+        : resolution;
+  if (next !== resolution) {
+    resolution = next;
+    slow = fast = 0;
+    resize();
+  }
+}
 renderer.toneMapping = T.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.17;
 renderer.shadowMap.type = T.PCFShadowMap;
+const projected = new T.Vector3(),
+  zero = new T.Matrix4().makeScale(0, 0, 0);
 const scene = new T.Scene(),
   cam = new T.PerspectiveCamera(70, 1, 0.045, 300);
 cam.rotation.order = "YXZ";
@@ -26,12 +55,16 @@ let composer,
   quality = 1;
 export function resize(q = quality) {
   quality = q;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, [0.7, 1, 1.45][q]));
+  renderer.setPixelRatio(
+    Math.min(devicePixelRatio, [0.7, 1, 1.15, 1.55][q]) * resolution,
+  );
   renderer.setSize(innerWidth, innerHeight, false);
   cam.aspect = innerWidth / innerHeight;
+  lens.aspect = cam.aspect;
+  lens.updateProjectionMatrix();
   cam.updateProjectionMatrix();
-  renderer.shadowMap.enabled = q > 0;
-  if (q === 2 && !composer) {
+  renderer.shadowMap.enabled = q >= 2;
+  if (q >= 2 && !composer) {
     composer = new EffectComposer(renderer);
     const ao = new SSAOPass(scene, cam, innerWidth, innerHeight, 12);
     ao.kernelRadius = 0.45;
@@ -50,6 +83,7 @@ export function resize(q = quality) {
     composer.addPass(new OutputPass());
   }
   if (composer) {
+    composer.passes[1].enabled = q === 3;
     composer.setPixelRatio(renderer.getPixelRatio());
     composer.setSize(innerWidth, innerHeight);
   }
@@ -62,8 +96,18 @@ const heroes = [0, 1, 2].map((i) => {
 });
 // Keep the same projected size inside the player's collision radius.
 const viewModel = new T.Group();
-viewModel.scale.setScalar(0.24);
-cam.add(viewModel);
+const overlay = new T.Scene(),
+  lens = new T.PerspectiveCamera(71, 1, 0.015, 5);
+const rim = new T.DirectionalLight(0xcdecff, 3.4);
+rim.position.set(-3, 5, 2);
+const fillLight = new T.DirectionalLight(0xffbd87, 2);
+fillLight.position.set(2, 1, -3);
+overlay.add(
+  viewModel,
+  rim,
+  fillLight,
+  new T.HemisphereLight(0xf2faff, 0x96a0c4, 2),
+);
 const hand = gear.map((_, i) => {
   const g = device(i, true);
   viewModel.add(g);
@@ -79,6 +123,11 @@ function actor(p, team) {
   const key = team * 3 + p.skin;
   if (!cache.has(key)) cache.set(key, pilot(team, p.skin));
   const base = cache.get(key);
+  const label = document.createElement("div");
+  label.className = "ally";
+  label.hidden = true;
+  label.append(document.createTextNode(p.name), document.createElement("i"));
+  document.getElementById("hud").append(label);
   const rig = base.rig.clone(),
     [body, ...other] = rig.children;
   scene.add(rig);
@@ -86,6 +135,7 @@ function actor(p, team) {
   rig.add(low);
   return {
     rig,
+    label,
     low,
     body,
     legs: other.slice(0, 2),
@@ -119,7 +169,30 @@ const particles = Array.from({ length: 300 }, () => ({
   v: new T.Vector3(),
   ttl: 0,
 }));
+const shock = Array.from({ length: 10 }, () => {
+  const m = new T.Mesh(
+    new T.RingGeometry(0.94, 1, 32),
+    new T.MeshBasicMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: T.DoubleSide,
+    }),
+  );
+  scene.add(m);
+  m.visible = false;
+  return m;
+});
+let wave = 0;
 export function burst(x, y, z, c, count = 10) {
+  if (count >= 10) {
+    const ring = shock[wave++ % shock.length];
+    ring.position.set(x, y, z);
+    ring.scale.setScalar(0.12);
+    ring.quaternion.copy(cam.quaternion);
+    ring.material.color.set(c);
+    ring.material.opacity = 0.92;
+    ring.visible = true;
+  }
   for (let i = 0; i < count; i++) {
     const j = part++ % 300,
       { o, v } = particles[j];
@@ -140,7 +213,7 @@ export function flash(p, id, rays, self) {
     let m = beamPool[ptr++ % beamPool.length],
       a = self
         ? hand[id].visible
-          ? hand[id].localToWorld(new T.Vector3(0, 0, -0.36))
+          ? cam.localToWorld(hand[id].localToWorld(new T.Vector3(0, 0, -0.36)))
           : cam.localToWorld(new T.Vector3(0, -0.06, -0.7))
         : new T.Vector3(p.x, eye(p) - 0.3, p.z),
       b = new T.Vector3(x, y, z);
@@ -150,7 +223,25 @@ export function flash(p, id, rays, self) {
     m.scale.z = a.distanceTo(b);
     m.material.color.set(gear[id][2]);
     m.material.opacity = 1;
-    burst(x, y, z, gear[id][2], 5);
+    const material = layout(p.map).find(
+      (b) =>
+        Math.abs(x - b.x) <= b.w / 2 + 0.01 &&
+        Math.abs(y - b.y) <= b.h / 2 + 0.01 &&
+        Math.abs(z - b.z) <= b.d / 2 + 0.01,
+    )?.k;
+    burst(
+      x,
+      y,
+      z,
+      material === "glass"
+        ? 0x9effff
+        : material === "cargo"
+          ? 0xffb042
+          : material === "slab"
+            ? 0xbcc5db
+            : gear[id][2],
+      material === "glass" ? 11 : 5,
+    );
   }
 }
 export const mouse = { x: 0, y: 0 };
@@ -159,6 +250,7 @@ let bob = 0,
   swap = 0,
   last = -1;
 export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
+  renderer.info.reset();
   const home = !me || r?.phase === "lobby";
   for (let [id, a] of actors)
     if (
@@ -166,6 +258,7 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
       !ps.has(id) ||
       a.key !== (r.mode === "FFA" ? 1 : ps.get(id).team) * 3 + ps.get(id).skin
     ) {
+      a.label.remove();
       scene.remove(a.rig);
       actors.delete(id);
     }
@@ -173,6 +266,11 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
   for (let m of hand) m.visible = false;
   if (home) {
     const h = heroes[opts.skin];
+    if (h.selected !== opts.kit) {
+      h.mount.clear();
+      h.mount.add(devices[opts.kit].clone());
+      h.selected = opts.kit;
+    }
     h.rig.position.set(cam.aspect * 0.36, 9, 0);
     h.rig.scale.setScalar(0.89);
     h.rig.rotation.y = 2.58 + mouse.x * 0.09;
@@ -192,12 +290,12 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
         actors.set(p.id, actor(p, r.mode === "FFA" ? 1 : p.team));
       const a = actors.get(p.id),
         g = a.rig;
-      g.visible = !p.dead && !p.off;
+      g.visible = (!p.dead || p.dead > 79) && !p.off;
       if (!g.visible) {
         a.prev = 0;
         continue;
       }
-      const target = new T.Vector3(p.x, p.y, p.z),
+      const target = projected.set(p.x, p.y, p.z),
         speed = target.distanceTo(g.position);
       if (!a.prev) {
         g.position.copy(target);
@@ -215,8 +313,25 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
         continue;
       }
       g.rotation.y = -p.a;
-      g.scale.y = p.low ? 0.69 : 1;
-      const far = target.distanceTo(cam.position) > [20, 32, 50][quality];
+      g.scale.y = T.MathUtils.damp(
+        g.scale.y,
+        p.dead ? 0.06 : p.slide ? 0.51 : p.low ? 0.72 : 1,
+        19,
+        dt,
+      );
+      a.body.rotation.x = T.MathUtils.damp(
+        a.body.rotation.x,
+        p.slide
+          ? 0.53
+          : p.dashWait > 113
+            ? -0.31
+            : p.recovery > 114
+              ? 0.15
+              : -0.04,
+        15,
+        dt,
+      );
+      const far = target.distanceTo(cam.position) > [10, 18, 32, 45][quality];
       a.low.visible = far;
       a.body.visible = !far;
       for (let leg of a.legs) leg.visible = !far;
@@ -234,6 +349,14 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
             (i ? 1 : -1) *
             (p.ground ? Math.sin(t * 14) * Math.min(speed, 0.6) : 0.53)),
       );
+      for (const leg of a.legs) {
+        if (p.slide) leg.rotation.x = 1.27;
+        leg.children[0].rotation.x = p.slide
+          ? -0.18
+          : !p.ground
+            ? -0.74
+            : Math.min(0, leg.rotation.x) * 1.2;
+      }
       const id = [p.kit, 4, 5][p.slot];
       if (a.id !== id) {
         a.mount.clear();
@@ -245,6 +368,20 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
     }
     const id = [me.kit, 4, 5][me.slot],
       m = hand[id];
+    if (
+      last !== id ||
+      zoom ||
+      me.reload ||
+      u.fire ||
+      me.dead ||
+      me.flash ||
+      u.run
+    )
+      me.inspect = 0;
+    const phase = me.inspect
+      ? Math.min(1, (t - me.inspect) / [2.1, 1.85, 2.5, 2.25, 1.6, 2.4][id])
+      : 0;
+    const inspect = Math.sin(phase * Math.PI) ** 2;
     if (last !== id) {
       last = id;
       swap = 0.28;
@@ -255,8 +392,14 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
     aim = T.MathUtils.damp(aim, zoom ? 1 : 0, 19, dt);
     bob += dt * (u.run ? 15 : 10);
     let sway = moving && opts.bob ? Math.sin(bob) * 0.024 : 0;
-    cam.position.set(me.x, eye(me) + sway, me.z);
-    cam.rotation.set(u.b, -u.a, 0, "YXZ");
+    me.landed = Math.max(0, (me.landed || 0) - dt * 0.36);
+    cam.position.set(me.x, eye(me) + sway - (opts.bob ? me.landed : 0), me.z);
+    cam.rotation.set(
+      u.b,
+      -u.a,
+      me.slide && opts.bob ? -0.07 * Math.sin(me.slide * 5.45) : 0,
+      "YXZ",
+    );
     cam.fov = T.MathUtils.lerp(
       cam.fov,
       zoom
@@ -275,27 +418,49 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
         : id === 5 && me.shieldWait
           ? 1 - me.shieldWait / 210
           : me.energy / gear[id][3];
-    m.userData.meter.children.forEach(
-      (part, i) => (part.visible = i < Math.ceil(level * 6)),
+    m.userData.update(
+      t,
+      me.reload || me.charge || id === 5
+        ? Math.round(level * 100) + "%"
+        : me.energy,
+      level,
+      drop,
     );
+    const rhythm = [1, 1.28, 0.78, 0.93, 1.45, 0.65][id];
+    const breath = opts.bob ? 0.004 * Math.sin(t * 2.9 * rhythm) : 0;
+    const sprint = u.run && moving && !zoom && !u.fire ? 0.095 * rhythm : 0;
     m.position.set(
-      (0.278 + sway) * (1 - aim),
-      -0.204 +
+      (0.278 + sway) * (1 - aim) - inspect * 0.22,
+      -0.184 +
+        breath -
+        sprint +
+        inspect * 0.124 +
         aim * 0.04 -
         drop * 0.095 -
         swap +
         sway * (1 - aim) -
         (rushing ? 0.05 : 0),
-      -0.635 - aim * 0.08 + (me.flash || 0) * 0.42,
+      -0.635 - inspect * 0.16 - aim * 0.08 + (me.flash || 0) * 0.42,
     );
     m.scale.setScalar(0.82 + 0.003 * (me.charge || 0));
     m.rotation.set(
       (me.flash || 0) - drop * 0.44 + 0.067 * (1 - aim),
-      0.175 * (1 - aim) + drop * 0.41,
-      drop * 0.86 - sway * 1.4,
+      0.24 * (1 - aim) +
+        drop * [0.41, -0.23, 0.27, 0.62, 0.32, -0.51][id] +
+        inspect * [1.04, 1.18, 0.94, 1.24, 1.14, 0.73][id],
+      sprint * 3 +
+        drop * (0.52 + id * 0.105) -
+        sway * 1.4 +
+        inspect * (phase - 0.5) * [1.9, -2.3, 1.4, 2.2, -1.9, 3.8][id],
     );
     me.flash = Math.max(0, (me.flash || 0) - dt);
   }
+  for (const m of shock)
+    if (m.visible) {
+      m.scale.addScalar(dt * 2.7);
+      m.material.opacity -= dt * 2.8;
+      if (m.material.opacity <= 0) m.visible = false;
+    }
   for (let m of beamPool)
     if (m.visible && (m.material.opacity -= dt * 6) < 0) m.visible = false;
   let n = 0;
@@ -308,15 +473,58 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
     o.updateMatrix();
     sparks.setMatrixAt(i, o.matrix);
     particles[i].ttl -= dt;
-    if (particles[i].ttl <= 0)
-      sparks.setMatrixAt(i, new T.Matrix4().makeScale(0, 0, 0));
+    if (particles[i].ttl <= 0) sparks.setMatrixAt(i, zero);
     n++;
   }
   sparks.visible = !!n;
   sparks.instanceMatrix.needsUpdate = !!n;
   cam.updateProjectionMatrix();
-  stage(cam, t, home, !home && r?.map === "深夜", fr, r?.mode === "ZONE");
-  if (quality === 2) composer.render();
+  stage(cam, t, home, !home && r?.map === "深夜", fr, r?.mode, r?.map, quality);
+  if (!home) {
+    cam.updateMatrixWorld();
+    for (const [id, a] of actors) {
+      const p = ps.get(id),
+        label = a.label;
+      label.hidden = true;
+      if (
+        !p ||
+        p.dead ||
+        !a.rig.visible ||
+        r.mode === "FFA" ||
+        p.team !== me.team ||
+        a.low.visible
+      )
+        continue;
+      projected.copy(a.rig.position);
+      projected.y += p.low ? 1.52 : 2.12;
+      const d = projected.distanceTo(cam.position);
+      if (d < 2 || d > 25) continue;
+      const dir = projected.clone().sub(cam.position).normalize().toArray();
+      if (
+        trace({ ...me, y: cam.position.y - (me.low ? 1 : 1.55) }, dir, [])
+          .dist <
+        d - 0.2
+      )
+        continue;
+      projected.project(cam);
+      if (
+        projected.z < 0 ||
+        projected.z > 1 ||
+        Math.abs(projected.x) > 0.92 ||
+        Math.abs(projected.y) > 0.82
+      )
+        continue;
+      label.hidden = false;
+      label.style.transform = `translate(${((projected.x + 1) * innerWidth) / 2 - 30}px,${((1 - projected.y) * innerHeight) / 2 - 18}px)`;
+      label.lastChild.style.width = p.hp + "%";
+    }
+  }
+  if (quality >= 2) composer.render();
   else renderer.render(scene, cam);
+  if (!home && !me.dead) {
+    renderer.autoClear = false;
+    renderer.clearDepth();
+    renderer.render(overlay, lens);
+    renderer.autoClear = true;
+  }
 }
-

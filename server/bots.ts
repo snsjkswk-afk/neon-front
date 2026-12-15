@@ -1,25 +1,42 @@
-import { blocks, eye, trace, zones } from "../shared/world.ts";
+import {
+  forward,
+  rallyLifetime,
+  rallyCooldown,
+  layout,
+  eye,
+  trace,
+  zones,
+  hotspot,
+} from "../shared/world.ts";
 // Walkable square cells with shared edge links. Restrict bots to the upper deck.
-const mesh = new Map<number, any>();
-for (let x = -32; x <= 32; x++)
-  for (let z = -22; z <= 22; z++) {
-    if (z >= 12 && z <= 18 && Math.abs(x) >= 8 && Math.abs(x) <= 22) continue;
-    if (
-      blocks.some(
-        (b) =>
-          b.y + b.h / 2 > 0 &&
-          b.y - b.h / 2 < 2 &&
-          Math.abs(x - b.x) < b.w / 2 + 0.48 &&
-          Math.abs(z - b.z) < b.d / 2 + 0.48,
+const meshes = new Map();
+function navigation(p) {
+  const blocks = layout(p.map);
+  if (meshes.has(blocks)) return meshes.get(blocks);
+  const mesh = new Map<number, any>();
+  for (let x = -32; x <= 32; x++)
+    for (let z = -22; z <= 22; z++) {
+      if (z >= 12 && z <= 18 && Math.abs(x) >= 8 && Math.abs(x) <= 22) continue;
+      if (
+        blocks.some(
+          (b) =>
+            b.y + b.h / 2 > 0 &&
+            b.y - b.h / 2 < 2 &&
+            Math.abs(x - b.x) < b.w / 2 + 0.48 &&
+            Math.abs(z - b.z) < b.d / 2 + 0.48,
+        )
       )
-    )
-      continue;
-    mesh.set(z * 100 + x, { x, z, links: [] });
-  }
-for (let [i, n] of mesh)
-  n.links = [1, -1, 100, -100].map((d) => mesh.get(i + d)).filter(Boolean);
+        continue;
+      mesh.set(z * 100 + x, { x, z, links: [] });
+    }
+  for (let [i, n] of mesh)
+    n.links = [1, -1, 100, -100].map((d) => mesh.get(i + d)).filter(Boolean);
+  meshes.set(blocks, mesh);
+  return mesh;
+}
 const dist = (p, q) => Math.hypot(p.x - q.x, p.z - q.z);
 function route(p, x, z) {
+  const mesh = navigation(p);
   const src =
     mesh.get(Math.round(p.z) * 100 + Math.round(p.x)) ||
     [...mesh.values()].reduce((a, b) => (dist(p, a) < dist(p, b) ? a : b));
@@ -42,8 +59,49 @@ function route(p, x, z) {
   }
   return [];
 }
+// Select a navigable point on the upper deck, even when looking at a wall.
+export function rally(r, p) {
+  if (
+    r.phase !== "play" ||
+    r.mode === "FFA" ||
+    r.ticks < 0 ||
+    p.dead ||
+    p.off ||
+    (r.calls[p.team]?.until ?? 0) > r.ticks + rallyLifetime - rallyCooldown
+  )
+    return;
+  const dir = forward(p.u.a, p.u.b);
+  const range = Math.min(18, trace(p, dir, []).dist);
+  const goal = { x: p.x + dir[0] * range, z: p.z + dir[2] * range };
+  const mesh = navigation(p);
+  let cell = null,
+    best = Infinity;
+  for (const n of mesh.values()) {
+    const d = dist(goal, n);
+    if (d < best) {
+      cell = n;
+      best = d;
+    }
+  }
+  const followers = r.ps
+    .filter((q) => q.bot && q.team === p.team && !q.dead && !q.off)
+    .sort((a, b) => dist(a, cell) - dist(b, cell))
+    .slice(0, 2)
+    .map((q) => q.id);
+  return (r.calls[p.team] = {
+    x: cell.x,
+    z: cell.z,
+    until: r.ticks + rallyLifetime,
+    followers,
+    by: p.id,
+  });
+}
 export function think(r, p) {
-  const level = r.difficulty,
+  if (r.mode === "TRAIN") {
+    p.u.fire = false;
+    return;
+  }
+  const level = r.difficulty ?? 1,
     u = p.u;
   if ((r.ticks + p.seed) % 6 === 0) {
     let candidate = null,
@@ -65,12 +123,38 @@ export function think(r, p) {
     }
     if (candidate !== p.target) {
       p.target = candidate;
-      p.react = r.ticks + [18, 11, 5][level];
+      p.react = r.ticks + [17, 10, 6, 3][level] + Math.floor(Math.random() * 5);
     }
   }
-  if (!p.path.length || r.ticks % 150 === p.seed || p.stuck > 12) {
+  const call = r.calls[p.team];
+  const order =
+    call && call.until > r.ticks && call.followers.includes(p.id) ? call : null;
+  const hot = r.mode === "HOT" ? hotspot(r.ticks).index : -1;
+  if (
+    (r.object && (r.ticks + p.seed) % 39 === 0) ||
+    p.order !== order ||
+    p.lastHot !== hot ||
+    (!p.path.length && r.ticks >= (p.retryAt ?? 0)) ||
+    r.ticks % 150 === p.seed ||
+    p.stuck > 12
+  ) {
+    p.order = order;
+    p.lastHot = hot;
+    p.retryAt = r.ticks + 30;
     let [x, z] = zones[(p.seed + Math.floor(r.ticks / 360)) % 3];
-    if (r.mode !== "ZONE" && Math.random() < 0.5) {
+    if (order) {
+      x = order.x;
+      z = order.z;
+    } else if (r.object) {
+      const spacing = [0.45, 1.2, 2.1][p.seed % 3];
+      x = r.object.x + Math.cos(p.seed * 2.4) * spacing;
+      z = r.object.z + Math.sin(p.seed * 2.4) * spacing;
+    } else if (hot >= 0 || r.mode === "ZONE") {
+      if (hot >= 0) [x, z] = zones[hot];
+      const angle = p.seed * 2.4;
+      x += 1.95 * Math.cos(angle);
+      z += 1.95 * Math.sin(angle);
+    } else if (Math.random() < 0.5) {
       x = (Math.random() - 0.5) * 44;
       z = Math.random() * 20 - 13;
     }
@@ -88,7 +172,14 @@ export function think(r, p) {
   u.a = walk;
   u.b = 0;
   if (q && !q.dead && !q.off) {
-    const error = [0.095, 0.047, 0.023][level];
+    const dx = q.x - p.x,
+      dz = q.z - p.z,
+      dy = eye(q) - 0.42 - eye(p),
+      d = Math.hypot(dx, dy, dz) || 1;
+    if (trace(p, [dx / d, dy / d, dz / d], r.ps).hit !== q) q = p.target = null;
+  }
+  if (q && !q.dead && !q.off) {
+    const error = [0.095, 0.047, 0.023, 0.016][level];
     u.a =
       Math.atan2(q.x - p.x, p.z - q.z) +
       error * Math.sin(p.seed + r.ticks * 0.3);
@@ -97,9 +188,24 @@ export function think(r, p) {
       error * Math.cos(r.ticks * 0.25);
     u.fire = r.ticks >= p.react;
   }
-  const speed = n ? (u.fire ? 0.43 : 0.85) : 0;
+  const speed = n ? (u.fire ? [0.32, 0.51, 0.64][p.seed % 3] : 0.85) : 0;
   u.f = speed * Math.cos(walk - u.a);
   u.r = speed * Math.sin(walk - u.a);
+  // Bound separation so nearby players cannot completely block a route.
+  let dx = 0,
+    dz = 0;
+  for (const other of r.ps) {
+    if (other === p || other.dead || other.off || Math.abs(other.y - p.y) > 1.5)
+      continue;
+    const d = dist(p, other);
+    if (d >= 1.65) continue;
+    const weight = (1.65 - d) * (other.bot ? 0.55 : 0.85);
+    dx += weight * (d ? (p.x - other.x) / d : Math.cos(p.seed));
+    dz += weight * (d ? (p.z - other.z) / d : Math.sin(p.seed));
+  }
+  const scale = Math.max(1, Math.hypot(dx, dz) / (speed ? speed * 0.85 : 0.45));
+  u.f += (dx * Math.sin(u.a) - dz * Math.cos(u.a)) / scale;
+  u.r += (dx * Math.cos(u.a) + dz * Math.sin(u.a)) / scale;
   p.stuck = p.x === p.lx && p.z === p.lz ? p.stuck + 1 : 0;
   p.lx = p.x;
   p.lz = p.z;

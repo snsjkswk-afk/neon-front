@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { begin, step } from "../server/match.ts";
-for (const mode of ["TDM", "ZONE", "FFA"])
+for (const mode of ["TDM", "ZONE", "FFA", "HOT"])
   test("1 + 15 " + mode + " score, finish, restart", () => {
     let r = {
       mode,
@@ -93,4 +93,65 @@ test("a second hit restarts recovery and health caps at 100", () => {
   assert.equal(b.hp, 54);
   for (let i = 0; i < 90; i++) step(r);
   assert.equal(b.hp, 100);
+});
+test("hotspot scores only exclusive control and rotates at 45 seconds", () => {
+  const r = arena();
+  r.mode = "HOT";
+  r.ticks = 28;
+  const [p, q] = r.ps;
+  p.x = p.z = 0;
+  step(r);
+  assert.deepEqual(r.scores, [1, 0]);
+  q.x = q.z = 0;
+  r.ticks = 58;
+  step(r);
+  assert.equal(r.contested, true);
+  assert.deepEqual(r.scores, [1, 0]);
+  r.ticks = 1349;
+  step(r);
+  assert.deepEqual(r.zones, [-1, -1, -1]);
+  q.z = -18;
+  r.ticks = 1378;
+  step(r);
+  assert.deepEqual(r.scores, [1, 1]);
+});
+
+import { rally } from "../server/bots.ts";
+test("team rally is bounded, expires, and clears on restart", () => {
+  const r = arena();
+  r.ai = true;
+  r.difficulty = 1;
+  begin(r);
+  const p = r.ps[0];
+  assert.equal(rally(r, p), undefined);
+  r.ticks = 1;
+  const call = rally(r, p);
+  assert.equal(call.followers.length, 2);
+  assert.equal(rally(r, p), undefined);
+  step(r);
+  const followers = r.ps.filter((q) => q.order === call);
+  assert.equal(followers.length, 2);
+  assert.ok(followers.every((q) => q.team === p.team && q.bot));
+  r.ticks = call.until - 1;
+  step(r);
+  assert.ok(followers.every((q) => !q.order));
+  r.mode = "FFA";
+  assert.equal(rally(r, p), undefined);
+  begin(r);
+  assert.deepEqual(r.calls, [null, null]);
+});
+test("report counts actual health lost, keeps best streak, resets on restart", () => {
+  const r = arena(),
+    [a, b] = r.ps;
+  b.hp = 7;
+  b.safe = 0;
+  a.u.fire = true;
+  step(r);
+  assert.equal(a.damage, 7);
+  assert.equal(a.best, 1);
+  a.u.fire = false;
+  for (let i = 0; i < 92; i++) step(r);
+  assert.equal(a.damage, 7);
+  begin(r);
+  assert.equal(a.damage + a.best + a.objective, 0);
 });

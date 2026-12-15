@@ -1,7 +1,28 @@
+import { fresh, level, settle, today } from "./career";
 import { io } from "socket.io-client";
-import { gear, move, blocks, zones, clamp } from "../../shared/world.ts";
-import { render, flash, burst, resize, renderer, mouse } from "./render";
+import {
+  gear,
+  rallyLifetime,
+  rallyCooldown,
+  move,
+  pads,
+  layout,
+  zones,
+  clamp,
+  hotspot,
+} from "../../shared/world.ts";
+import { adapt, render, flash, burst, resize, renderer, mouse } from "./render";
+import { preview } from "./preview";
 import { audio, tone, melody, sound } from "./audio";
+function speak(text) {
+  if (!opts.voice || !opts.master || !window.speechSynthesis) return;
+  const voice = new SpeechSynthesisUtterance(text);
+  voice.lang = "zh-CN";
+  voice.volume = opts.voice * opts.master;
+  voice.rate = 1.14;
+  speechSynthesis.cancel();
+  speechSynthesis.speak(voice);
+}
 const $ = (id: string) => document.getElementById(id) as any;
 const show = (id, on = true) => ($(id).hidden = !on);
 const opts = Object.assign(
@@ -16,9 +37,95 @@ const opts = Object.assign(
     master: 0.7,
     music: 0.5,
     fx: 0.8,
+    voice: 0.55,
+    ambient: 0.25,
   },
   JSON.parse(localStorage.nf || "{}"),
 );
+const career = Object.assign(
+  fresh(),
+  JSON.parse(localStorage.nfCareer || "{}"),
+);
+function saveCareer() {
+  localStorage.nfCareer = JSON.stringify(career);
+  $("level").textContent = "LV " + level(career) + " · 档案";
+  document.body.dataset.theme = String(career.themes);
+}
+saveCareer();
+function profile() {
+  const c = career,
+    day = c.day === today() ? c.daily : 0;
+  popup(
+    "career",
+    "个人档案",
+    `<div class="report"><div>等级<strong>LV ${level(c)}</strong></div><div>胜场 / 场次<strong>${c.wins} / ${c.games}</strong></div><div>最佳连胜<strong>${c.best}</strong></div><div>淘汰 / 助攻<strong>${c.kills} / ${c.assists}</strong></div></div>
+ <p>下一级　${c.xp % 300} / 300 XP　 ·　当前连胜 ${c.streak}</p><progress max="300" value="${c.xp % 300}"></progress>
+ <p>今日完成 ${day} 局　·　首局 +80 XP，第三局 +120 XP　·　训练不计入</p>
+ <div class="sub">成就　${c.badges.join("　") || "赢下第一场比赛可解锁初胜"}</div>
+ <p>主装备熟练度　${c.mastery.map((n, i) => gear[i][0] + " " + n).join("　")}</p>
+ <div class="actions">${["冰蓝", "紫晶", "鎏金"].map((n, i) => button("theme:" + i, n + " · LV " + [1, 2, 4][i], c.themes === i ? "active" : "")).join("")}</div>
+ <p>最近对局 · 仅保存在此浏览器</p>${c.history
+   .slice(0, 5)
+   .map(
+     (r) =>
+       "<p>" +
+       modes[r.mode] +
+       "　" +
+       r.k +
+       " / " +
+       r.d +
+       "　" +
+       r.score +
+       " 分　+" +
+       r.reward +
+       " XP</p>",
+   )
+   .join("")}` + actions(close),
+    true,
+  );
+}
+const controls = {
+  KeyW: "前进",
+  KeyS: "后退",
+  KeyA: "左移",
+  KeyD: "右移",
+  ShiftLeft: "奔跑",
+  ControlLeft: "蹲伏 / 滑铲",
+  Space: "跳跃 / 翻越",
+  KeyQ: "冲刺",
+  KeyF: "检视",
+  KeyV: "集合",
+  KeyR: "充能",
+  Digit1: "主装备",
+  Digit2: "副装备",
+  Digit3: "护盾",
+  Tab: "计分板",
+};
+opts.bindings ??= {};
+const physical = (k) => opts.bindings[k] || k;
+const logical = (k) =>
+  Object.keys(controls).find((code) => physical(code) === k) ??
+  (k in controls ? "" : k);
+let binding = "";
+function keys() {
+  popup(
+    "keys",
+    "自定义按键",
+    '<div class="keygrid">' +
+      Object.entries(controls)
+        .map(([k, name]) =>
+          button(
+            "bind:" + k,
+            name +
+              "　" +
+              (binding === k ? "请按键" : physical(k).replace("Key", "")),
+          ),
+        )
+        .join("") +
+      "</div>" +
+      actions(button("defaults", "恢复默认"), button("settings", "完成")),
+  );
+}
 const save = () => {
   localStorage.nf = JSON.stringify(opts);
   $("skinNo").textContent = opts.skin + 1;
@@ -66,7 +173,64 @@ let u = {
   ping: 0,
 };
 let tap = false;
-const modes = { TDM: "团队竞技", ZONE: "区域占领", FFA: "自由混战" };
+let call = null,
+  impactAt = 0,
+  bearing = 0,
+  defeatedBy = "";
+function feedback(now) {
+  const hurt = now - impactAt;
+  const visible = impactAt > 0 && hurt < 850 && !me.dead;
+  show("impact", visible);
+  if (visible) {
+    $("impact").style.transform =
+      `translate(-50%,-50%) rotate(${bearing - u.a}rad)`;
+    $("impact").style.opacity = String(Math.min(1, (850 - hurt) / 540));
+  }
+  if (call && frame.t >= call.until) call = null;
+  const rally = $("call");
+  show("call", !!call && !me.dead && $("chat").hidden);
+  if (!call || me.dead) return;
+  const dx = call.x - me.x,
+    dz = call.z - me.z,
+    d = Math.hypot(dx, dz);
+  const arrow = rally.querySelector("b");
+  arrow.style.transform = `rotate(${Math.atan2(dx, -dz) - u.a}rad)`;
+  const glyph = d < 2 ? "✓" : "↑";
+  if (arrow.textContent !== glyph) arrow.textContent = glyph;
+  if (d < 2) arrow.style.transform = "none";
+  const label =
+    (d < 2 ? "已到达" : "集合 " + Math.round(d) + " m") +
+    " · " +
+    Math.ceil((call.until - frame.t) / 30) +
+    "s";
+  if (rally.lastChild.textContent !== label)
+    rally.lastChild.textContent = label;
+}
+socket.on("rally", (mark) => {
+  if (!me || room?.phase !== "play") return;
+  call = mark;
+  $("call").innerHTML = "<b></b><span></span>";
+  line(
+    "log",
+    (mark.by === uid ? "你" : (ps.get(mark.by)?.name ?? "队友")) +
+      " 发起集合" +
+      (mark.followers.length
+        ? " · " + mark.followers.length + " 名 AI 响应"
+        : ""),
+  );
+  tone(820, 0.16);
+});
+const modes = {
+  TDM: "团队竞技",
+  ZONE: "区域占领",
+  CORE: "能量核心",
+  ESCORT: "团队护送",
+  TIME: "限时挑战",
+  FUN: "低重力娱乐",
+  TRAIN: "单人训练场",
+  HOT: "移动热点",
+  FFA: "自由混战",
+};
 const button = (key, text, style = "") =>
   '<button data-act="' + key + '" class="' + style + '">' + text + "</button>";
 const actions = (...items) =>
@@ -144,7 +308,7 @@ function pause() {
   popup(
     "pause",
     "战局进行中",
-    "<p>联网比赛将继续计时。WASD 移动，Q 地面冲刺，左键发射，右键聚焦，R 充能，1–3 切换，Tab 排名，Enter 聊天。4 秒未受伤后自动恢复生命。</p>" +
+    "<p>联网比赛将继续计时。WASD 移动，Q 地面冲刺，F 检视装备，V 队伍集合，左键发射，右键聚焦，R 充能，1–3 切换，Tab 排名，Enter 聊天。4 秒未受伤后自动恢复生命。</p>" +
       actions(
         button("resume", "继续游戏", "primary"),
         button("copy", "邀请好友"),
@@ -168,15 +332,15 @@ function lobby() {
   popup(
     "lobby",
     "房间　" + room.code,
-    "<p>霓虹港湾 · " +
+    "<p>地图 · " +
       room.map +
       "　 /　" +
       modes[room.mode] +
       "　 /　" +
       room.duration / 60 +
       " 分钟　 /　" +
-      room.goal +
-      " 分　 /　" +
+      (["TIME", "TRAIN"].includes(room.mode) ? "限时" : room.goal + " 分") +
+      "　 /　" +
       (room.ai ? "AI 补位" : "仅真人") +
       "</p>" +
       "<table>" +
@@ -205,11 +369,13 @@ function lobby() {
         )
         .join("") +
       "</table>" +
-      actions(
-        button("team:0", "加入蓝队"),
-        button("team:1", "加入红队"),
-        button("copy", "复制邀请链接"),
-      ) +
+      (room.mode === "TRAIN"
+        ? ""
+        : actions(
+            button("team:0", "加入蓝队"),
+            button("team:1", "加入红队"),
+            button("copy", "复制邀请链接"),
+          )) +
       actions(
         button("leave", "退出房间"),
         host
@@ -257,11 +423,26 @@ function result() {
   const solo = room.mode === "FFA",
     win = frame.w === (solo ? uid : me.team),
     host = uid === room.host;
-  if (dialog !== "end") melody(win);
+  const earned = settle(career, room, me, win);
+  if (earned) saveCareer();
+  const reward = career.history.find((row) => row.id === room.matchId)?.reward;
+  if (dialog !== "end") {
+    melody(win);
+    speak(frame.w === -1 ? "平局" : win ? "比赛胜利" : "比赛结束");
+  }
   popup(
     "end",
-    (win ? "胜利　" : "战败　") + (solo ? "自由混战" : frame.s.join("　:　")),
-    "<p>MVP　" +
+    (frame.w === -1 ? "平局　" : win ? "胜利　" : "战败　") +
+      (solo ? "自由混战" : frame.s.join("　:　")),
+    `<div class="report"><div>本局排名<strong>#${rank().indexOf(me) + 1}</strong></div><div>有效伤害<strong>${me.damage}</strong></div><div>最高连击<strong>${me.best}</strong></div><div>${frame.object || room.mode === "HOT" || room.mode === "ZONE" ? "目标得分" : "助攻得分"}<strong>${frame.object || room.mode === "HOT" || room.mode === "ZONE" ? me.objective : me.assists * 40}</strong></div></div>` +
+      (reward
+        ? "<p class=blue>本局 +" +
+          reward +
+          " XP　·　LV " +
+          level(career) +
+          "</p>"
+        : "") +
+      "<p>MVP　" +
       tag(rank()[0]) +
       "　　 我的得分　" +
       me.score +
@@ -299,7 +480,8 @@ function configure() {
     select("quality", "画面质量", [
       [0, "低"],
       [1, "中"],
-      [2, "高 · 辉光与环境遮蔽"],
+      [2, "高 · 辉光"],
+      [3, "极致 · 辉光与环境遮蔽"],
     ]) +
       slider("fov", "视野", 60, 110, 1) +
       slider("sens", "灵敏度", 0.2, 3, 0.1) +
@@ -308,8 +490,14 @@ function configure() {
       "></label>" +
       slider("master", "总音量", 0, 1, 0.05) +
       slider("music", "音乐", 0, 1, 0.05) +
+      slider("voice", "中文播报", 0, 1, 0.05) +
+      slider("ambient", "环境音", 0, 1, 0.05) +
       slider("fx", "音效", 0, 1, 0.05) +
-      actions(button("full", "全屏切换"), button("close", "完成", "primary")),
+      actions(
+        button("keys", "按键"),
+        button("full", "全屏切换"),
+        button("close", "完成", "primary"),
+      ),
   );
   $("quality").value = opts.quality;
   $("quality").onchange = (e) => {
@@ -346,6 +534,58 @@ document.addEventListener("click", async (e) => {
   }
   tone();
   switch (act) {
+    case "career":
+      profile();
+      break;
+    case "theme":
+      if (level(career) < [1, 2, 4][+val]) return msg("等级不足");
+      career.themes = +val;
+      saveCareer();
+      profile();
+      break;
+    case "modes":
+      popup(
+        "modes",
+        "选择模式",
+        select("quickmap", "新建对局地图", [
+          ["日落", "霓虹港湾 · 日落"],
+          ["深夜", "霓虹港湾 · 深夜"],
+          ["天际都市", "天际都市"],
+          ["极地基地", "极地研究基地"],
+        ]) +
+          '<div class="modegrid">' +
+          Object.entries(modes)
+            .map(([k, n], i) =>
+              button(
+                "play:" + k,
+                n +
+                  "<small>" +
+                  {
+                    TDM: "率先达到目标分",
+                    ZONE: "占领 A / B / C",
+                    CORE: "携带核心持续得分",
+                    ESCORT: "靠近晶体将其送达终点",
+                    TIME: "60 秒冲榜",
+                    FUN: "低重力跳跃",
+                    TRAIN: "单人 · 5 个静态目标",
+                    HOT: "45 秒轮换控制点",
+                    FFA: "个人淘汰排名",
+                  }[k] +
+                  "</small>",
+              ),
+            )
+            .join("") +
+          "</div>" +
+          actions(close),
+        true,
+      );
+      break;
+    case "play":
+      enter({ quick: true, mode: val, map: $("quickmap").value });
+      break;
+    case "hot":
+      enter({ quick: true, mode: "HOT" });
+      break;
     case "quick":
       enter({ quick: true });
       break;
@@ -353,11 +593,20 @@ document.addEventListener("click", async (e) => {
       popup(
         "create",
         "创建房间",
-        select("map", "地图 · 霓虹港湾", [
-          ["日落", "日落"],
+        select("map", "地图", [
+          ["日落", "霓虹港湾 · 日落"],
+          ["天际都市", "天际都市"],
+          ["极地基地", "极地研究基地"],
           ["深夜", "深夜"],
         ]) +
           select("mode", "比赛模式", Object.entries(modes)) +
+          '<div id="funOptions" hidden>' +
+          select("gravity", "娱乐重力", [
+            [12, "轻盈"],
+            [8, "月面"],
+            [16, "微重力"],
+          ]) +
+          "</div>" +
           select(
             "duration",
             "比赛时间",
@@ -372,15 +621,23 @@ document.addEventListener("click", async (e) => {
             [1, "普通"],
             [0, "简单"],
             [2, "困难"],
+            [3, "专家"],
             [-1, "关闭"],
           ]) +
           '<label>私人房间<input id="private" type="checkbox"></label>' +
           actions(close, button("make", "创建", "primary")),
       );
+      $("mode").onchange = () => {
+        show("funOptions", $("mode").value === "FUN");
+        const fixed = ["TRAIN", "TIME"].includes($("mode").value);
+        for (const k of ["goal", "duration"]) $(k).disabled = fixed;
+        $("difficulty").disabled = $("mode").value === "TRAIN";
+      };
       break;
     case "make":
       enter({
         create: true,
+        gravity: +$("gravity").value,
         map: $("map").value,
         mode: $("mode").value,
         duration: +$("duration").value,
@@ -408,25 +665,36 @@ document.addEventListener("click", async (e) => {
     case "kit":
       popup(
         "kit",
-        "选择主装备",
-        gear
-          .slice(0, 4)
-          .map(
-            ([name, title, , count, , , icon], i) =>
-              '<div class="row">' +
-              button(
-                "setkit:" + i,
-                icon + "　" + name + " · " + title,
-                opts.kit === i ? "active" : "",
-              ) +
-              "<small>能量　" +
-              count +
-              "</small></div>",
-          )
-          .join("") +
-          "<p>2　SPARK 闪光　　 3　AEGIS 护盾（持续 3 秒）</p>" +
-          actions(close),
+        "装备仓库",
+        '<div class="hangar"><canvas id="turntable" width="940" height="310"></canvas><small>拖动旋转　/　点击下方装备预览</small></div><div class="modegrid">' +
+          gear
+            .slice(0, 6)
+            .map(
+              ([name, title, , count, , , icon], i) =>
+                '<div class="row">' +
+                button(
+                  "preview:" + i,
+                  icon + "　" + name + " · " + title,
+                  opts.kit === i ? "active" : "",
+                ) +
+                "<small>能量　" +
+                count +
+                "</small></div>",
+            )
+            .join("") +
+          "</div>" +
+          actions(close, button("equip", "设为主装备", "primary")),
+        true,
       );
+      preview(opts.kit);
+      break;
+    case "preview":
+      preview(+val);
+      break;
+    case "equip":
+      opts.kit = +$("turntable").dataset.id;
+      save();
+      popup();
       break;
     case "skin":
       popup(
@@ -445,7 +713,21 @@ document.addEventListener("click", async (e) => {
       save();
       popup();
       break;
+    case "keys":
+      keys();
+      break;
+    case "defaults":
+      opts.bindings = {};
+      binding = "";
+      save();
+      keys();
+      break;
+    case "bind":
+      binding = val;
+      keys();
+      break;
     case "settings":
+      binding = "";
       configure();
       break;
     case "close":
@@ -519,6 +801,7 @@ socket.on("msg", msg);
 socket.on("home", home);
 const probe = () => socket.emit("pingNF", Date.now());
 socket.on("connect", () => {
+  show("network", false);
   probe();
   let invite = new URLSearchParams(location.search).get("room");
   if (invite) {
@@ -527,6 +810,7 @@ socket.on("connect", () => {
   } else if (sessionStorage.nfRoom) enter(JSON.parse(sessionStorage.nfRoom));
 });
 socket.on("disconnect", (reason) => {
+  show("network", true);
   stop();
   $("online").textContent = "重新连接中";
   if (reason === "io server disconnect") {
@@ -551,6 +835,10 @@ socket.on("room", (r) => {
   room = r;
   for (let id of ps.keys()) if (!r.ps.some((q) => q.id === id)) ps.delete(id);
   for (let q of r.ps) ps.set(q.id, Object.assign(ps.get(q.id) || {}, q));
+  for (const p of ps.values()) {
+    p.map = r.map;
+    p.gravity = r.mode === "FUN" ? r.gravity : 21;
+  }
   me = ps.get(uid);
   if (!me) return home();
   show("menu", false);
@@ -564,6 +852,13 @@ socket.on("room", (r) => {
   if (r.phase === "end") result();
   if (r.phase === "play" && old !== "play") {
     frame = null;
+    call = null;
+    impactAt = 0;
+    defeatedBy = "";
+    $("damage").replaceChildren();
+    show("recap", false);
+    show("call", false);
+    show("impact", false);
     me.hp = null;
     stop();
     popup();
@@ -573,7 +868,7 @@ socket.on("room", (r) => {
   }
 });
 const fields =
-  "x y z a b v low hp dead safe shield reload slot kit energy kills deaths assists score ping ground shieldWait charge dashWait dashAngle recovery".split(
+  "x y z a b v low hp dead safe shield reload slot kit energy kills deaths assists score ping ground shieldWait charge dashWait dashAngle recovery damage best objective slide slideWait slideAngle pace travel".split(
     " ",
   );
 socket.on("frame", (f) => {
@@ -590,9 +885,31 @@ socket.on("frame", (f) => {
       oz = p.z;
     fields.forEach((k, i) => (p[k] = arr[i]));
     if (p === me) {
+      if (
+        !first &&
+        !last &&
+        !p.dead &&
+        f.w == null &&
+        f.t >= 0 &&
+        ping > 35 &&
+        ping < 350
+      ) {
+        // Predict the horizontal component over at most two simulation steps.
+        const ghost = { ...p };
+        for (
+          let lag = Math.min(0.066, ping / 2000);
+          lag > 0.0001;
+          lag -= 1 / 30
+        )
+          move(ghost, u, Math.min(lag, 1 / 30));
+        p.x = ghost.x;
+        p.z = ghost.z;
+      }
       if (p.assists > oldAssists) tell("助攻　+40");
       if (p.dashWait > oldDash) tone(390, 0.16);
       if (first || (last && !p.dead)) {
+        defeatedBy = "";
+        impactAt = 0;
         u.a = p.a;
         u.b = p.b;
         u.slot = p.slot;
@@ -607,8 +924,10 @@ socket.on("frame", (f) => {
       }
     }
   }
+  if (frame && frame.t < 0 && f.t >= 0) speak(modes[room.mode] + "，比赛开始");
   if (f.t < 0 && f.t % 30 === 0) tone(760, 0.22);
   frame = f;
+  if (room.phase === "end" && dialog !== "end") result();
 });
 function line(id, m) {
   const o = document.createElement("div");
@@ -622,9 +941,24 @@ socket.on("kill", (a, b, n) => {
   const p = ps.get(a),
     q = ps.get(b);
   if (!p || !q) return;
+  if (q === me) defeatedBy = p.name;
   line("feed", tag(p) + "　›　" + tag(q) + (n >= 2 ? "　×" + n : ""));
   burst(q.x, q.y + 1, q.z, q.team ? 0xff6b40 : 0x44ffff, 36);
   if (p === me) {
+    if (n >= 2) {
+      speak(n + "连击");
+      const badge = $("medal");
+      badge.textContent = "✦ " + n + " 连击";
+      badge.animate(
+        [
+          { opacity: 0, transform: "translateY(8px)" },
+          { opacity: 1, offset: 0.14 },
+          { opacity: 1, offset: 0.7 },
+          { opacity: 0 },
+        ],
+        1900,
+      );
+    }
     tone(1430, 0.32);
     tell("+100　" + q.name + (n > 1 ? "　" + n + " 连击" : ""));
   }
@@ -634,7 +968,24 @@ socket.on("fx", (a, id, rays) => {
   if (!p || !me) return;
   flash(p, id, rays, p === me);
   sound(p, me, u.a, id);
+  if (p !== me && rays.some((v) => v[3] === uid)) {
+    impactAt = performance.now();
+    bearing = Math.atan2(p.x - me.x, me.z - p.z);
+  }
   if (p === me && rays.some((v) => v[3])) {
+    const total = rays.reduce((sum, v) => sum + (v[4] || 0), 0);
+    const chip = document.createElement("span");
+    chip.textContent = String(total);
+    $("damage").append(chip);
+    chip.onanimationend = () => chip.remove();
+    setTimeout(() => chip.remove(), 900);
+    $("hit").animate(
+      [
+        { opacity: 1, scale: "1.4" },
+        { opacity: 0.2, scale: ".85" },
+      ],
+      140,
+    );
     show("hit");
     clearTimeout(hitTimer);
     hitTimer = setTimeout(() => show("hit", false), 130);
@@ -643,6 +994,9 @@ socket.on("fx", (a, id, rays) => {
 });
 const playable = () => room?.phase === "play" && !dialog && $("chat").hidden;
 let lockTime = 0;
+window.addEventListener("focus", () => {
+  lockTime = performance.now();
+});
 document.onpointerlockchange = () => {
   lockTime = performance.now();
   if (!document.pointerLockElement && playable()) pause();
@@ -652,19 +1006,26 @@ document.onmousemove = (e) => {
   mouse.y = e.clientY / innerHeight - 0.5;
   if (
     !playable() ||
-    !document.pointerLockElement ||
+    document.pointerLockElement !== $("world") ||
+    document.hidden ||
+    !document.hasFocus() ||
     performance.now() - lockTime < 90
   )
     return;
-  // Ignore a synthetic warp to the window origin after pointer capture.
+  // Reject isolated pointer warps on either axis, not accumulated frame motion.
+  const s = 0.002 * opts.sens * (zoom ? 0.57 : 1);
+  const dx = e.movementX,
+    dy = e.movementY;
+  const limit = Math.min(280, 0.58 / s);
   if (
-    Math.abs(e.movementX) >= innerWidth * 0.48 &&
-    Math.abs(e.movementY) >= innerHeight * 0.48
+    !Number.isFinite(dx) ||
+    !Number.isFinite(dy) ||
+    Math.abs(dx) >= Math.min(innerWidth * 0.45, limit) ||
+    Math.abs(dy) >= Math.min(innerHeight * 0.45, limit)
   )
     return;
-  const s = 0.002 * opts.sens * (zoom ? 0.57 : 1);
-  u.a += s * e.movementX;
-  u.b = clamp(u.b - s * e.movementY, -1.49, 1.49);
+  u.a += s * dx;
+  u.b = clamp(u.b - s * dy, -1.49, 1.49);
 };
 document.oncontextmenu = (e) => e.preventDefault();
 document.onmousedown = (e) => {
@@ -683,7 +1044,29 @@ window.onblur = () => {
   stats = false;
 };
 document.onkeydown = (e) => {
-  const k = e.code;
+  if (dialog === "keys") {
+    e.preventDefault();
+    if (e.code === "Escape") {
+      binding = "";
+      configure();
+      return;
+    }
+    if (
+      !binding ||
+      !/^(Key[A-Z]|Digit[0-9]|Arrow(Up|Down|Right|Left)|Space|Tab|ShiftLeft|ControlLeft)$/.test(
+        e.code,
+      )
+    )
+      return;
+    const other = logical(e.code);
+    if (other in controls) opts.bindings[other] = physical(binding);
+    opts.bindings[binding] = e.code;
+    binding = "";
+    save();
+    keys();
+    return;
+  }
+  const k = logical(e.code);
   if (k === "F3") {
     e.preventDefault();
     show("debug", (debug = !debug));
@@ -722,6 +1105,25 @@ document.onkeydown = (e) => {
   }
   if (k === "Space" || k.startsWith("Control") || e.ctrlKey) e.preventDefault();
   if (k.startsWith("Digit") && "123".includes(k[5])) u.slot = +k[5] - 1;
+  if (k === "KeyF" && !e.repeat && document.pointerLockElement && !me.dead)
+    me.inspect = performance.now() / 1000;
+  if (
+    k === "KeyV" &&
+    !e.repeat &&
+    document.pointerLockElement &&
+    socket.connected &&
+    !me.dead
+  ) {
+    if (room.mode === "FFA") tell("自由混战无法集合");
+    else if (frame?.t < 0) tell("开局后可集合");
+    else if (call && call.until - frame.t > rallyLifetime - rallyCooldown)
+      tell("集合冷却中");
+    else {
+      read();
+      socket.emit("input", u);
+      socket.emit("rally");
+    }
+  }
   if (k === "KeyR") u.reload = true;
   if (
     k === "KeyQ" &&
@@ -733,11 +1135,12 @@ document.onkeydown = (e) => {
     socket.emit("input", u);
     socket.emit("dash");
   }
+  if (k in controls) e.preventDefault();
   pending.add(k);
 };
 document.onkeyup = (e) => {
-  pending.delete(e.code);
-  if (e.code === "Tab") {
+  pending.delete(logical(e.code));
+  if (logical(e.code) === "Tab") {
     stats = false;
     show("board", false);
   }
@@ -767,6 +1170,25 @@ function hud() {
       ? Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0")
       : "加时";
   const zone = room.mode === "ZONE";
+  const hot = room.mode === "HOT" ? hotspot(t) : null;
+  let objective = "";
+  if (frame.object) {
+    const o = frame.object;
+    objective = `<br><span class="objective">${frame.contested ? "争夺中" : o.team < 0 ? "靠近目标" : o.team === me.team ? "我方控制" : "对方控制"} · ${Math.round(Math.hypot(o.x - me.x, o.z - me.z))} m</span>`;
+  }
+  if (hot) {
+    const i = hot.index,
+      [x, d] = zones[i];
+    const distance = Math.round(Math.hypot(me.x - x, me.z - d));
+    const state = frame.contested
+      ? "争夺中"
+      : z[i] < 0
+        ? "待占领"
+        : z[i] === me.team
+          ? "我方得分"
+          : "对方得分";
+    objective = `<br><span class="objective">${"ABC"[i]} · ${distance}m　${state}　${hot.seconds}s → ${"ABC"[hot.next]}</span>`;
+  }
   $("top").innerHTML =
     (room.mode === "FFA"
       ? me.kills + "　" + time
@@ -779,8 +1201,10 @@ function hud() {
         "</span>") +
     "<small>" +
     modes[room.mode] +
-    "　目标 " +
-    room.goal +
+    (["TIME", "TRAIN"].includes(room.mode)
+      ? "　计时中"
+      : "　目标 " + room.goal) +
+    objective +
     (zone
       ? "<br>" +
         z
@@ -815,12 +1239,17 @@ function hud() {
           : "HP") +
     '<i style="width:' +
     me.hp +
-    '%"></i><small>Q　冲刺　' +
+    '%"></i><small>' +
+    physical("KeyQ").replace("Key", "") +
+    "　冲刺　" +
     (me.dashWait
       ? (me.dashWait / 30).toFixed(1) + "s"
       : me.ground
         ? "就绪"
         : "需落地") +
+    (room.mode === "FFA"
+      ? ""
+      : "　 " + physical("KeyV").replace("Key", "") + " 集合") +
     "</small>";
   const id = [me.kit, 4, 5][me.slot],
     g = gear[id];
@@ -832,8 +1261,22 @@ function hud() {
     (me.reload ? "充能" : me.charge ? me.charge * 10 + "%" : me.energy) +
     "</b> / " +
     g[3] +
-    "<br>1　主装备　 2　闪光　 3　护盾" +
+    "<br>" +
+    ["主装备", "闪光", "护盾"]
+      .map(
+        (n, i) =>
+          physical("Digit" + (i + 1))
+            .replace("Digit", "")
+            .replace("Key", "") +
+          " " +
+          n,
+      )
+      .join("　") +
     (me.shieldWait ? " " + (me.shieldWait / 30).toFixed(1) + "s" : "");
+  show("recap", !!me.dead && !!defeatedBy);
+  $("recap").textContent =
+    "被 " + defeatedBy + " 淘汰　·　本局伤害 " + me.damage;
+  $("hud").classList.toggle("critical", !me.dead && me.hp <= 30);
   $("notice").textContent =
     t < 0
       ? "准备　" + Math.ceil(-t / 30)
@@ -841,7 +1284,9 @@ function hud() {
         ? "重构中　" + Math.ceil(me.dead / 30)
         : !document.pointerLockElement
           ? "点击锁定鼠标"
-          : award;
+          : hot && t < 135
+            ? "独占每秒 +1 · 争夺时暂停"
+            : award;
   $("hud").classList.toggle("zoom", id === 2 && zoom);
   $("cross").style.transform =
     "translate(-50%,-50%) scale(" +
@@ -856,12 +1301,49 @@ function hud() {
   ctx.translate(102, 72);
   ctx.scale(3, 3);
   ctx.fillStyle = "#597491";
-  for (let b of blocks)
+  ctx.fillStyle = "#7cffdf";
+  for (const [x, z] of pads) ctx.fillRect(x - 0.65, z - 0.65, 1.3, 1.3);
+  ctx.fillStyle = "#597491";
+  for (let b of layout(room.map))
     if (b.y > 0) ctx.fillRect(b.x - b.w / 2, b.z - b.d / 2, b.w, b.d);
+  if (frame.object) {
+    ctx.save();
+    ctx.translate(frame.object.x, frame.object.z);
+    ctx.rotate(Math.PI / 4);
+    ctx.fillStyle = "#ffe766";
+    ctx.fillRect(-2, -2, 4, 4);
+    ctx.restore();
+  }
+  if (hot) {
+    const [x, z] = zones[hot.index];
+    ctx.beginPath();
+    ctx.arc(x, z, 3.5, 0, Math.PI * 2);
+    ctx.fillStyle = "#ffcf4055";
+    ctx.fill();
+    ctx.strokeStyle = "#ffda57";
+    ctx.lineWidth = 0.55;
+    ctx.stroke();
+    ctx.fillStyle = "#ffe979";
+    ctx.font = "bold 4px Arial";
+    ctx.fillText("ABC"[hot.index], x - 1.5, z - 4);
+  }
   if (zone) {
     ctx.fillStyle = "white";
     ctx.font = "bold 4px Arial";
     zones.forEach(([x, z], i) => ctx.fillText("ABC"[i], x - 1, z + 1));
+  }
+  if (call) {
+    ctx.strokeStyle = "#92ffbe";
+    ctx.lineWidth = 0.65;
+    ctx.beginPath();
+    ctx.moveTo(me.x, me.z);
+    ctx.lineTo(call.x, call.z);
+    ctx.stroke();
+    ctx.save();
+    ctx.translate(call.x, call.z);
+    ctx.rotate(Math.PI / 4);
+    ctx.strokeRect(-1.8, -1.8, 3.6, 3.6);
+    ctx.restore();
   }
   for (let p of ps.values())
     if (
@@ -904,8 +1386,15 @@ function loop(ms) {
   if (active && frame.t >= 0 && !me.dead) {
     read();
     if (me.ground && u.jump) tone(200, 0.18);
+    if (
+      me.ground &&
+      pads.some(([x, z]) => Math.hypot(me.x - x, me.z - z) < 1.45) &&
+      !award
+    )
+      tell(physical("Space") + " · 弹射跳跃");
     if (!me.ground) focus = true;
     else if (focus) {
+      me.landed = 0.065;
       tone(93, 0.13);
       focus = false;
     }
@@ -915,10 +1404,12 @@ function loop(ms) {
       tone(me.y > 0 ? 180 : me.y < 0 ? 64 : 100, 0.085, 0.055);
     }
   }
+  if (active) feedback(ms);
   render(ms / 1000, dt, opts, room, frame, ps, active ? me : null, u, zoom);
   count++;
   if (ms - mark > 1000) {
     const rate = 1000 / (ms - mark);
+    if (active) adapt(count * rate);
     if (debug)
       $("debug").textContent =
         Math.round(count * rate) +

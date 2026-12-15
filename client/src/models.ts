@@ -1,3 +1,4 @@
+import { dress } from "./atelier";
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -174,13 +175,9 @@ export function device(id, close = false) {
   b(steel, 0, 0, end, w * 1.95, 0.14, 0.036);
   b(black, 0, 0.018, end + 0.019, w * 1.7, 0.08, 0.012);
   b(c, 0, -0.044, end + 0.019, 0.035, 0.009, 0.007, true);
+  if (!close) dress(o, id, w, end, len, false);
   bake(o);
-  if (close) {
-    const meter = group(o, 0, 0.018, end + 0.027);
-    for (let i = 0; i < 6; i++)
-      box(meter, c, (i - 2.5) * w * 0.23, 0, 0, w * 0.17, 0.039, 0.003, true);
-    o.userData.meter = meter;
-  }
+  if (close) dress(o, id, w, end, len, close);
   return o;
 }
 export function pilot(team, skin = 0, hero = false) {
@@ -191,7 +188,18 @@ export function pilot(team, skin = 0, hero = false) {
     shell = [white, 0xc34027, 0x46577f][skin],
     accent = team ? orange : 0x168dbe;
   const part = (o, c, x, y, z, w, h, d, r = 0.032, l = false) =>
-    box(o, c, x, y, z, w, h, d, l, hero ? r : 0);
+    box(
+      o,
+      c,
+      x,
+      y,
+      z,
+      w,
+      h,
+      d,
+      l,
+      hero || w > 0.32 ? Math.min(r, Math.min(w, h, d) * 0.42) : 0,
+    );
   const plate = (...a) => part(body, ...a),
     helm = (...a) => part(head, ...a);
   plate(black, 0, 1.14, 0, 0.44, 0.64, 0.29, 0.08);
@@ -209,14 +217,20 @@ export function pilot(team, skin = 0, hero = false) {
     helm(black, 0, -0.16 + j * 0.023, -0.28, 0.072, 0.011, 0.01, 0.002);
   const legs = [];
   for (let s of [-1, 1]) {
-    const leg = group(rig, s * 0.155, 0.87);
+    const leg = new T.Bone();
+    leg.position.set(s * 0.135, 0.87, 0);
+    rig.add(leg);
+    const knee = new T.Bone();
+    knee.position.y = -0.42;
+    leg.add(knee);
     legs.push(leg);
-    part(leg, dark, 0, -0.38, 0, 0.204, 0.8, 0.22);
+    part(leg, dark, 0, -0.21, 0, 0.204, 0.42, 0.22);
     part(leg, shell, 0, -0.2, -0.019, 0.235, 0.28, 0.26);
     part(leg, steel, 0, -0.427, -0.04, 0.2, 0.19, 0.265);
-    part(leg, black, 0, -0.766, -0.05, 0.243, 0.19, 0.35);
-    part(leg, shell, 0, -0.606, -0.05, 0.193, 0.235, 0.218);
-    part(leg, cyan, 0, -0.53, -0.162, 0.113, 0.022, 0.016, 0.005, true);
+    part(knee, black, 0, -0.346, -0.05, 0.243, 0.19, 0.35);
+    part(knee, shell, 0, -0.186, -0.05, 0.193, 0.235, 0.218);
+    part(knee, cyan, 0, -0.11, -0.162, 0.113, 0.022, 0.016, 0.005, true);
+    bake(knee);
     bake(leg);
     helm(shell, s * 0.15, -0.092, -0.159, 0.107, 0.2, 0.136, 0.03).rotation.z =
       -s * 0.45;
@@ -308,6 +322,8 @@ export function pilot(team, skin = 0, hero = false) {
     0.785;
   plate(black, 0, 0.875, 0, 0.487, 0.116, 0.347);
   plate(steel, 0, 0.88, -0.178, 0.142, 0.097, 0.039);
+  head.scale.set(0.84, 0.91, 0.92);
+  body.scale.x = 0.86;
   bake(head);
   bake(body);
   const mount = group(body, 0.163, 1.17, -0.52);
