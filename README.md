@@ -1,46 +1,49 @@
-# NEON FRONT / 霓虹前线
+# NEON FRONT 霓虹前线 · 8v8 Browser FPS
 
-**8v8 浏览器联机射击游戏** · Three.js / TypeScript / Node.js / Socket.IO
+[中文介绍](#中文介绍) · [English guide](#english-guide) · [下载 V1.0 源码 / Download ZIP](https://github.com/snsjkswk-afk/neon-front/archive/refs/heads/main.zip) · [V2.0 开发版 · Development](https://github.com/snsjkswk-afk/neon-front/tree/dev#readme)
 
-![霓虹前线 · 港湾实机截图](preview.jpg)
+**霓虹前线**是一款用 Three.js 和 TypeScript 开发的 3D 多人联机网页游戏，采用第一人称射击（FPS）视角。一个人也能开一场 8v8 对局，15 名 AI 自动补位。朋友加入时会接替同队 AI。
 
-一张港湾地图、日落和深夜两种照明，支持团队竞技、区域占领和自由混战。单进程 Node 服务同时提供网页和实时对局。美术在 Three.js 中生成，声音由 Web Audio 合成，游戏本身不访问外部素材站。
+**NEON FRONT** is a real-time multiplayer first-person shooter (FPS) built with Three.js, TypeScript, and Socket.IO for desktop browsers. Start an 8v8 match with 15 bots, then invite friends to take their places using a six-digit room code.
 
-## 在 Windows 上开始
+![霓虹前线实机画面 · NEON FRONT gameplay in Neon Harbor](preview.jpg)
 
-1. 安装 Node.js 24（包含 npm），完整解压压缩包。
-2. 双击 Start-Windows.cmd。第一次会联网下载 npm 依赖。保留启动窗口，浏览器会尝试打开 http://localhost:3000 。如页面打开过早，等终端出现 listening 后刷新。
-3. 在右上角修改昵称，选择主装备，点「快速开始」，再单击画面锁定鼠标。空闲服务器会创建一局你和 15 名 AI 的团队竞技。
-4. 用 Esc 打开菜单。退出游戏后，在启动窗口按 Ctrl+C 停止服务。
+**V1.0 · `main`**　在霓虹港湾的日落或夜色中，选择团队竞技、区域占领或自由混战。
+Play Team Deathmatch, Domination, or Free-for-All in Neon Harbor at sunset or after dark.
 
-不能直接双击 index.html 游玩。推荐使用有硬件加速的桌面浏览器，支持 WebGL 2 和 Pointer Lock。浏览器丢失焦点后可能需要再次点击页面。
+## 中文介绍
 
-## 从源码启动
+在浏览器里打开游戏，鼠标和键盘就能玩。游戏界面为中文。需要一台电脑运行 Node.js 服务，同一局域网里的朋友只需打开它的网址。
 
-在含 package.json 的目录执行以下命令。推荐 Node 24，本地验证版本为 24.24.0。
+| 版本 | 适合谁 | 内容 |
+| --- | --- | --- |
+| [V1.0 · main](https://github.com/snsjkswk-afk/neon-front/tree/main#readme) | 想先体验一场经典 8v8 | 霓虹港湾、两种光照、三种模式 |
+| [V2.0 · dev](https://github.com/snsjkswk-afk/neon-front/tree/dev#readme) | 想试新地图、训练场和成长系统 | 三张地图、九种模式、装备仓库、个人档案 |
 
-```sh
-npm install
-npm run dev
-```
+### 开始第一局
 
-开发模式使用 Vite 中间件，修改服务端文件会重启进程、清空房间。开发模式和生产模式默认都使用 3000 端口，请依次运行。
+1. 安装 [Node.js 24](https://nodejs.org/)，下载本页顶部的 ZIP 并解压。
+2. Windows 用户双击 [Start-Windows.cmd](Start-Windows.cmd)。首次启动会下载依赖并构建前端。其他系统可使用下方的[终端命令](#run-from-source)。
+3. 保持终端开启，在支持 WebGL 2 的桌面浏览器中打开 [localhost:3000](http://localhost:3000)。点「快速开始」，再点击游戏画面锁定鼠标。按 Esc 释放鼠标，比赛会继续。
+4. 想和朋友联机，点「创建房间」。朋友打开同一台服务器的地址，例如 `http://192.168.1.20:3000`，再点「加入房间」输入六位房间码。把示例 IP 换成主机的局域网地址。
 
-```sh
-npm run build
-npm start
-```
+### 三种玩法
 
-仓库不包含构建产物。首次运行请先执行 `npm ci` 和 `npm run build`。通过 `npm test` 可运行自动化测试。可通过进程环境变量 PORT 更改端口，直接启动 Node 时不自动读取 .env 文件。
+- **团队竞技** · 双方各八人，每次淘汰为队伍加一分。默认目标 100 分，时限 10 分钟。
+- **区域占领** · 争夺 A、B、C 三个区域，每个己方控制点每秒贡献一分。
+- **自由混战** · 按个人淘汰数排名，平分时进入加时。
 
-## 邀请朋友
+<details>
+<summary>展开中文操作表、玩法细节、房间规则和部署说明</summary>
+
+### 邀请朋友
 
 - 同一局域网内，只需要一台主机运行服务。Windows 用 ipconfig 查看主机的局域网 IPv4 地址，例如 192.168.1.20。所有人从各自电脑访问 http://192.168.1.20:3000 ，将示例 IP 换成实际地址。主机应允许专用网络上的对应端口通信。
 - 在「创建房间」中选择模式、时间、目标分、AI 难度与是否私密。好友在相同服务器上点「加入房间」输入六位码，也可以打开邀请链接。localhost 只指向打开链接的那台电脑，发给朋友前请换成主机地址。局域网 HTTP 页面可能限制剪贴板，手动发送房间码即可。
 - 私房不进入公开列表。房主可移除成员，其他人选队后点击准备，房主开局。真人中途加入会替换同队 AI。断开连接保留席位约 18 秒，原标签页刷新可恢复。房主掉线时其他在线玩家接任。超过保留期且没有真人后销毁房间。
 - 机房或家庭网络之间使用同一公网服务。房间码只在创建它的进程中有效。服务器重启会清空房间。
 
-## 操作和规则
+### 操作和规则
 
 | 操作 | 按键 |
 | --- | --- |
@@ -55,7 +58,7 @@ npm start
 
 团队竞技每次淘汰计 1 队分，默认 10 分钟、100 分。占领模式在 A、B、C 区域停留约 2.5 秒可占领中立点，双方同时在场时进度暂停，每个己方点每秒贡献 1 分。自由混战按个人淘汰数决定胜负。平分时继续加时直到出现领先者。个人表现分单独计算。房主可在结算页重开或返回大厅。
 
-## 部署到自己的公网服务器
+### 部署到自己的公网服务器
 
 1. 准备能运行长连接的 Linux 主机和域名，将域名解析到该主机。上传整个项目。纯静态网页托管只能提供前端。
 2. 安装 Docker 和 Compose 插件，进入项目根目录，执行下列命令。示例用同一主机上的 Caddy 反向代理，生产环境可将 compose 中的端口映射改为 127.0.0.1:3000:3000，仅由本机代理访问。
@@ -70,10 +73,67 @@ docker compose down
 
 也可以在主机直接按生产模式运行，用系统进程管理器维持 npm start。当前版本适合好友试玩，未部署公网实例。没有账号体系、持久战绩或跨实例状态复制。
 
-## 项目导航
+### 项目导航
 
 - client/src/main.ts 负责界面、联机事件、预测和输入，render.ts 负责相机、插值和特效。
 - client/src/harbor.ts、models.ts、audio.ts 生成地图、角色、装备与声音。
 - shared/world.ts 保存几何碰撞体、移动、虚拟能量束判定与装备参数。采用自写 AABB 碰撞，未引入 Rapier。
 - server/index.ts 管理 Socket.IO、席位、重连和定时循环。match.ts 负责规则与增量状态，bots.ts 负责方格导航与感知。
 - tests 中有自动化脚本，详见 TESTS.md。notices 包含前端依赖许可。已知问题及范围见 KNOWN_ISSUES.md。
+
+</details>
+
+## English guide
+
+Run one Node.js server for your group. Everyone plays in a desktop browser with WebGL 2, a keyboard, and a mouse. The in-game menus are in Chinese. The labels below match the buttons on screen.
+
+**This branch contains V1.0.** Play Team Deathmatch, Domination, or Free-for-All in Neon Harbor at sunset or after dark. For three maps, nine modes, solo training, and player progression, [switch to V2.0 on dev](https://github.com/snsjkswk-afk/neon-front/tree/dev#readme).
+
+### Run from source
+
+Install [Node.js 24](https://nodejs.org/) with npm. On Windows, you can also extract the ZIP and double-click [Start-Windows.cmd](Start-Windows.cmd).
+
+```sh
+git clone --branch main https://github.com/snsjkswk-afk/neon-front.git
+cd neon-front
+npm ci
+npm run build
+npm start
+```
+
+Open [http://localhost:3000](http://localhost:3000), choose **快速开始** (Quick Play), then click the game to capture the mouse. Press Esc to release it. The match clock keeps running. Stop the server with Ctrl+C.
+
+### Play with friends
+
+1. Choose **创建房间** (Create Room), select the match settings, and share the six-digit code.
+2. Friends on the same LAN open the host's address, such as `http://192.168.1.20:3000`. Replace the example IP with the host's LAN address. Each player's `localhost` points to their own computer.
+3. Choose **加入房间** (Join Room), enter the code, then select **准备** (Ready). The host selects **开始比赛** (Start Match).
+
+For remote play, deploy the Node.js server behind an HTTPS proxy that forwards WebSocket connections. See [Docker Compose](docker-compose.yml) and [Caddyfile](Caddyfile). Static hosting alone cannot run matches.
+
+### Controls
+
+| Action | Default input |
+| --- | --- |
+| Move / sprint / jump / crouch | WASD / Left Shift / Space / Left Ctrl |
+| Look / fire / focus | Mouse / left click / right click |
+| Switch equipment / recharge | 1–3 / R |
+| Dash | Q while grounded |
+| Scoreboard / chat / menu | Hold Tab / Enter / Esc |
+| Fullscreen / performance stats | F11 / F3 |
+
+### How the game works
+
+| Component | Implementation |
+| --- | --- |
+| [3D rendering](client/src/render.ts) | Three.js and WebGL render the arena, characters, and first-person equipment. |
+| [Game server](server/index.ts) | Node.js, Express, and Socket.IO handle rooms, live updates, and reconnection. |
+| [Match simulation](server/match.ts) | The server runs the match at 30 ticks per second and sends incremental snapshots. |
+| [Shared movement](shared/world.ts) | Client and server use the same TypeScript movement and collision code. |
+| [AI opponents](server/bots.ts) | Bots navigate a grid of walkable positions and check line of sight. |
+
+Use `npm run dev` for local development and `npm test` to run the automated tests. Stop the production server first if both use port 3000. Restarting the server clears active rooms.
+
+[测试记录 / Test results](TESTS.md) · [已知限制 / Known issues](KNOWN_ISSUES.md) · [依赖许可 / Notices](notices/)
+
+**NEON FRONT 霓虹前线** · [@snsjkswk-afk](https://github.com/snsjkswk-afk) · [反馈问题 / Report an issue](https://github.com/snsjkswk-afk/neon-front/issues)
