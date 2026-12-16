@@ -1,6 +1,22 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { move, trace } from "../shared/world.ts";
+import { dashCooldown, move, trace } from "../shared/world.ts";
+
+test("a 50 ms dash cannot cross or enter the glass bridge rails", () => {
+  for (const side of [-1, 1]) {
+    for (const gap of [0.42, 1.11]) {
+      const p = {
+        x: 0, y: 3.2, z: -9 + side * (1.92 - gap), v: 0,
+        ground: true, dashWait: dashCooldown, dashAngle: side < 0 ? 0 : Math.PI,
+      };
+      const start = p.z;
+      move(p, { a: 0, f: 1, r: 0 }, 0.05);
+      assert.ok(side * (p.z + 9) <= 1.52 + 1e-8, `rail overlap at z=${p.z}`);
+      if (gap > 1) assert.ok(side * (p.z - start) > 0);
+    }
+  }
+});
+
 test("floor, wall, pulse, jump and steps", () => {
   let p = { x: -30, y: 0, z: 0, v: 0, low: false },
     u = { a: Math.PI / 2, f: 1, r: 0, jump: false };

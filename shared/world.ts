@@ -128,6 +128,13 @@ export const dashCooldown = 120;
 export const dashTicks = 7;
 export function move(p: any, u: any, dt: number) {
   const rushing = p.dashWait > dashCooldown - dashTicks;
+  // Limit each dash step to 0.6 units, as on the 30 Hz server. A 50 ms
+  // client frame can otherwise skip a thin rail or miss it in the near list.
+  if (rushing && dt > 1 / 30) {
+    move(p, u, dt / 2);
+    move(p, u, dt / 2);
+    return;
+  }
   p.slide = Math.max(0, (p.slide || 0) - dt);
   p.slideWait = Math.max(0, (p.slideWait || 0) - dt);
   if (
