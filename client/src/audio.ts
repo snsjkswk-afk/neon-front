@@ -1,4 +1,37 @@
+import { chime } from "./chime";
 let ctx, opts;
+let bus: GainNode | undefined;
+export function silence() {
+  if (!bus) return;
+  bus.gain.setTargetAtTime(0, ctx.currentTime, 0.008);
+  bus = undefined;
+}
+export function elimination(streak: number) {
+  if (!ctx || document.hidden || !opts.master || !opts.feedback) return;
+  silence();
+  const output = ctx.createGain();
+  bus = output;
+  output.gain.value = opts.master * opts.feedback;
+  output.connect(ctx.destination);
+  const now = ctx.currentTime;
+  for (const note of chime(streak, opts.timbre === 1)) {
+    const osc = ctx.createOscillator(),
+      env = ctx.createGain(),
+      pan = ctx.createStereoPanner();
+    const start = now + note.delay,
+      end = start + note.length;
+    pan.pan.value = note.pan;
+    osc.type = note.type;
+    osc.frequency.setValueAtTime(note.from, start);
+    osc.frequency.exponentialRampToValueAtTime(note.to, end);
+    env.gain.setValueAtTime(0, start);
+    env.gain.linearRampToValueAtTime(note.gain, start + 0.003);
+    env.gain.exponentialRampToValueAtTime(0.0001, end);
+    osc.connect(env).connect(pan).connect(output);
+    osc.start(start);
+    osc.stop(end);
+  }
+}
 export function audio(o) {
   opts = o;
   if (ctx) {
@@ -6,6 +39,9 @@ export function audio(o) {
     return;
   }
   ctx = new AudioContext();
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) silence();
+  });
   let beat = 0;
   setInterval(() => {
     if (ctx.state !== "running" || document.hidden) return;

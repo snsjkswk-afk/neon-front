@@ -90,7 +90,11 @@ Explore three maps and nine modes, call teammates to a rally point, or practice 
 
 ### 画面与声音
 
-低、中档关闭阴影并保留粒子与动态分辨率。高档启用动态阴影和 Bloom，极致档额外开启环境遮蔽和适用地图的平面反射。如果不流畅，先选低档并检查浏览器硬件加速。中文播报调用浏览器提供的语音合成服务，系统缺少中文语音时可能没有声音。首次点击后启用音频。
+低、中档关闭阴影并保留粒子与动态分辨率。高档启用动态阴影和 Bloom，极致档额外开启环境遮蔽和适用地图的平面反射。如果不流畅，先选低档并检查浏览器硬件加速。
+
+首次点击后启用音频。在「设置 → 反馈音色」中选择雷霆或电光，连续点击「试听连杀」可听到一至五杀的递进音效。「击杀反馈」滑块可单独调节音量，拉到零即可关闭。全程无人声。
+
+**Elimination sounds** — Choose 雷霆 (bass) or 电光 (bright) under 设置 → 反馈音色. Click 试听连杀 repeatedly to preview all five streak tiers. Set 击杀反馈 to zero to mute the cues. No spoken announcements are used.
 
 查看 [更新日志](CHANGELOG.md)、[验收及性能报告](V2-TESTS.md) 和 [已知限制](KNOWN_ISSUES.md)。
 

@@ -13,16 +13,8 @@ import {
 } from "../../shared/world.ts";
 import { adapt, render, flash, burst, resize, renderer, mouse } from "./render";
 import { preview } from "./preview";
-import { audio, tone, melody, sound } from "./audio";
-function speak(text) {
-  if (!opts.voice || !opts.master || !window.speechSynthesis) return;
-  const voice = new SpeechSynthesisUtterance(text);
-  voice.lang = "zh-CN";
-  voice.volume = opts.voice * opts.master;
-  voice.rate = 1.14;
-  speechSynthesis.cancel();
-  speechSynthesis.speak(voice);
-}
+import { audio, tone, melody, sound, elimination, silence } from "./audio";
+let sample = 0;
 const $ = (id: string) => document.getElementById(id) as any;
 const show = (id, on = true) => ($(id).hidden = !on);
 const opts = Object.assign(
@@ -37,7 +29,8 @@ const opts = Object.assign(
     master: 0.7,
     music: 0.5,
     fx: 0.8,
-    voice: 0.55,
+    feedback: 0.8,
+    timbre: 0,
     ambient: 0.25,
   },
   JSON.parse(localStorage.nf || "{}"),
@@ -280,6 +273,7 @@ function popup(id = "", title = "", html = "", wide = false) {
   }
 }
 function home() {
+  silence();
   sessionStorage.removeItem("nfRoom");
   room = me = frame = uid = null;
   ps.clear();
@@ -428,7 +422,6 @@ function result() {
   const reward = career.history.find((row) => row.id === room.matchId)?.reward;
   if (dialog !== "end") {
     melody(win);
-    speak(frame.w === -1 ? "平局" : win ? "比赛胜利" : "比赛结束");
   }
   popup(
     "end",
@@ -490,16 +483,28 @@ function configure() {
       "></label>" +
       slider("master", "总音量", 0, 1, 0.05) +
       slider("music", "音乐", 0, 1, 0.05) +
-      slider("voice", "中文播报", 0, 1, 0.05) +
+      slider("feedback", "击杀反馈", 0, 1, 0.05) +
+      select("timbre", "反馈音色", [
+        [0, "重低音 · 雷霆"],
+        [1, "明快 · 电光"],
+      ]) +
       slider("ambient", "环境音", 0, 1, 0.05) +
       slider("fx", "音效", 0, 1, 0.05) +
       actions(
+        button("listen", "试听连杀"),
         button("keys", "按键"),
         button("full", "全屏切换"),
         button("close", "完成", "primary"),
       ),
   );
   $("quality").value = opts.quality;
+  $("timbre").value = opts.timbre;
+  $("timbre").onchange = (e) => {
+    silence();
+    opts.timbre = +e.target.value;
+    sample = 0;
+    save();
+  };
   $("quality").onchange = (e) => {
     resize((opts.quality = +e.target.value));
     save();
@@ -512,6 +517,7 @@ function configure() {
     (el: any) =>
       (el.oninput = () => {
         opts[el.dataset.key] = +el.value;
+        if (!opts.master || !opts.feedback) silence();
         el.previousElementSibling.value = el.value;
         save();
       }),
@@ -532,7 +538,7 @@ document.addEventListener("click", async (e) => {
       lock();
     return;
   }
-  tone();
+  if (act !== "listen") tone();
   switch (act) {
     case "career":
       profile();
@@ -726,6 +732,15 @@ document.addEventListener("click", async (e) => {
       binding = val;
       keys();
       break;
+    case "listen": {
+      audio(opts);
+      if (!opts.master || !opts.feedback)
+        return msg("请先调高总音量和击杀反馈音量");
+      const n = (sample++ % 5) + 1;
+      msg(n + " 连杀");
+      elimination(n);
+      break;
+    }
     case "settings":
       binding = "";
       configure();
@@ -810,6 +825,7 @@ socket.on("connect", () => {
   } else if (sessionStorage.nfRoom) enter(JSON.parse(sessionStorage.nfRoom));
 });
 socket.on("disconnect", (reason) => {
+  silence();
   show("network", true);
   stop();
   $("online").textContent = "重新连接中";
@@ -848,9 +864,13 @@ socket.on("room", (r) => {
     show("chat", false);
     stats = false;
   }
-  if (r.phase === "lobby") lobby();
+  if (r.phase === "lobby") {
+    silence();
+    lobby();
+  }
   if (r.phase === "end") result();
   if (r.phase === "play" && old !== "play") {
+    silence();
     frame = null;
     call = null;
     impactAt = 0;
@@ -924,7 +944,6 @@ socket.on("frame", (f) => {
       }
     }
   }
-  if (frame && frame.t < 0 && f.t >= 0) speak(modes[room.mode] + "，比赛开始");
   if (f.t < 0 && f.t % 30 === 0) tone(760, 0.22);
   frame = f;
   if (room.phase === "end" && dialog !== "end") result();
@@ -946,7 +965,6 @@ socket.on("kill", (a, b, n) => {
   burst(q.x, q.y + 1, q.z, q.team ? 0xff6b40 : 0x44ffff, 36);
   if (p === me) {
     if (n >= 2) {
-      speak(n + "连击");
       const badge = $("medal");
       badge.textContent = "✦ " + n + " 连击";
       badge.animate(
@@ -959,7 +977,7 @@ socket.on("kill", (a, b, n) => {
         1900,
       );
     }
-    tone(1430, 0.32);
+    elimination(n);
     tell("+100　" + q.name + (n > 1 ? "　" + n + " 连击" : ""));
   }
 });
