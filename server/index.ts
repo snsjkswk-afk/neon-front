@@ -107,7 +107,9 @@ io.on("connection", (s) => {
     if (leave) remove(a, b);
     else {
       b.off = true;
-      b.u = empty();
+      // A fast resume can run a tick before the first fresh input arrives.
+      b.u = { ...empty(), a: b.a, b: b.b, slot: b.slot };
+      b.dashQueued = false;
       const next = humans(a).find((q) => !q.off);
       if (a.host === b.id && next) a.host = next.id;
       a.lobby();

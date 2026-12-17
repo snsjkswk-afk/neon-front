@@ -17,7 +17,10 @@ test(
       let s = io("http://localhost:3210", { transports: ["websocket"] });
       t.after(() => s.close());
       s.on("room", (r) => (s.room = r));
-      s.on("frame", (f) => (s.frame = f));
+      s.on("frame", (f) => {
+        s.frame = f;
+        if (f.d[s.uid]) s.self = f.d[s.uid];
+      });
       s.emit("enter", o);
       [s.uid, s.token, s.code] = await once(s, "identity");
       return s;
@@ -45,6 +48,20 @@ test(
     await seen;
     await wait(170);
     assert.ok(d.frame.d[a.uid][0] > -28);
+    // Rejoin inside the 450 ms input timeout, before sending fresh input.
+    const pose = once(d, "frame");
+    d.emit("input", { a: -0.85, b: 0.23, slot: 1, f: 1 });
+    await pose;
+    while (d.self?.[12] !== 1) await once(d, "frame");
+    const previousId = d.uid;
+    d.close();
+    d = await enter({ resume: b.token, code: b.code });
+    assert.equal(d.uid, previousId);
+    for (let i = 0; i < 4; i++) {
+      await once(d, "frame");
+      const state = d.self;
+      assert.deepEqual([state[3], state[4], state[12]], [-0.85, 0.23, 1]);
+    }
     let teammate = await enter({ code: a.code });
     let leaked = false;
     d.on("rally", () => (leaked = true));
