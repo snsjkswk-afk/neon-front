@@ -9,8 +9,32 @@ import {
   dashCooldown,
 } from "../shared/world.ts";
 export const empty = () => ({ f: 0, r: 0, a: 0, b: 0, slot: 0 });
-export function spawn(r, p, reset = false) {
-  let s = p.team ? -1 : 1,
+function spawnPoint(r, p, preferred, opening) {
+  const side = p.team ? 1 : -1;
+  let best,
+    clearance = -1;
+  // Roster changes can move a player's index while teammates stay in place.
+  for (let offset = 0; offset < 8; offset++) {
+    const slot = (preferred + offset) % 8;
+    const x = side * (28.2 + (slot % 2) * 1.6);
+    const z = [0, -2, 2, 3.7][slot >> 1];
+    if (opening || r.mode === "TRAIN") return { x, z };
+    let nearest = Infinity;
+    for (const q of r.ps) {
+      if (q === p || q.dead || q.off || q.y >= 1.86) continue;
+      nearest = Math.min(nearest, Math.hypot(q.x - x, q.z - z));
+    }
+    if (!offset && nearest >= 1.2) return { x, z };
+    if (nearest > clearance) {
+      clearance = nearest;
+      best = { x, z };
+    }
+  }
+  return best;
+}
+
+export function spawn(r, p, reset = false, opening = false) {
+  const s = p.team ? -1 : 1,
     i = r.ps.filter((q) => q.team === p.team).indexOf(p);
   if (reset)
     Object.assign(p, {
@@ -23,9 +47,8 @@ export function spawn(r, p, reset = false) {
       objective: 0,
     });
   Object.assign(p, {
-    x: -s * (28.2 + (i % 2) * 1.6),
+    ...spawnPoint(r, p, i, opening),
     y: 0,
-    z: [0, -2, 2, 3.7][i >> 1],
     v: 0,
     ground: true,
     low: false,
@@ -123,7 +146,7 @@ export function begin(r) {
     calls: [null, null],
     prev: {},
   });
-  r.ps.forEach((p) => spawn(r, p, true));
+  r.ps.forEach((p) => spawn(r, p, true, true));
   fill(r);
   r.lobby();
   sendState(r);

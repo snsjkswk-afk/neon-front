@@ -1,6 +1,31 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { begin, step } from "../server/match.ts";
+import { begin, fill, spawn, step } from "../server/match.ts";
+
+test("substitutes and respawns avoid occupied team spawn points", () => {
+  for (const team of [0, 1]) {
+    const r = {
+      mode: "TDM",
+      ai: true,
+      ps: [{ id: "host", team, kit: 0 }],
+      emit() {},
+      lobby() {},
+    };
+    begin(r);
+    const unique = () => new Set(r.ps.map((p) => [p.x, p.z].join())).size;
+    const removed = r.ps.find((p) => p.bot && p.team === team);
+    r.ps.splice(r.ps.indexOf(removed), 1);
+    const joiner = { id: "late", team, kit: 0 };
+    r.ps.push(joiner);
+    spawn(r, joiner, true);
+    assert.equal(unique(), 16, "human replacement");
+    r.ps.shift();
+    fill(r);
+    assert.equal(unique(), 16, "bot backfill");
+    spawn(r, joiner);
+    assert.equal(unique(), 16, "respawn");
+  }
+});
 for (const mode of ["TDM", "ZONE", "FFA", "HOT"])
   test("1 + 15 " + mode + " score, finish, restart", () => {
     let r = {
