@@ -81,7 +81,24 @@ const nodes = {
 
 export function clearFinisher() {
   layer.hidden = true;
+  layer.classList.remove("final-hit");
   layer.getAnimations({ subtree: true }).forEach((a) => a.cancel());
+}
+
+export function playingFinalHit() {
+  return !layer.hidden && layer.classList.contains("final-hit");
+}
+
+// Keep the current timeline, even if another room update rebuilds the results.
+// The HUD is already hidden at this point. Never carry a settings preview.
+export function keepFinalHit() {
+  if (layer.hidden || layer.classList.contains("preview") || document.hidden)
+    return false;
+  if (!playingFinalHit()) {
+    layer.classList.add("final-hit");
+    document.body.append(layer);
+  }
+  return true;
 }
 
 export function finish(n: number, victim: string, preview = false) {

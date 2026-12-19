@@ -14,7 +14,12 @@ import {
 import { adapt, render, flash, burst, resize, renderer, mouse } from "./render";
 import { preview } from "./preview";
 import { audio, tone, melody, sound, elimination, silence } from "./audio";
-import { finish, clearFinisher } from "./finisher";
+import {
+  finish,
+  clearFinisher,
+  keepFinalHit,
+  playingFinalHit,
+} from "./finisher";
 let sample = 0;
 const $ = (id: string) => document.getElementById(id) as any;
 const show = (id, on = true) => ($(id).hidden = !on);
@@ -258,7 +263,7 @@ function stop() {
   u.r = u.f = 0;
 }
 function popup(id = "", title = "", html = "", wide = false) {
-  clearFinisher();
+  if (id !== "end" || !keepFinalHit()) clearFinisher();
   dialog = id;
   show("overlay", !!id);
   if (id) {
@@ -526,6 +531,9 @@ function configure() {
   );
 }
 document.addEventListener("pointerdown", () => audio(opts), { once: true });
+document.addEventListener("pointerdown", () => {
+  if (playingFinalHit()) clearFinisher();
+});
 document.addEventListener("click", async (e) => {
   const [act, val] = (e.target.closest?.("button")?.dataset.act || "").split(
     ":",
@@ -1411,7 +1419,9 @@ function loop(ms) {
     }
   }
   if (active) feedback(ms);
-  render(ms / 1000, dt, opts, room, frame, ps, active ? me : null, u, zoom);
+  // Keep rendering the last shot without resuming input or prediction.
+  const showBattle = active || (room?.phase === "end" && playingFinalHit());
+  render(ms / 1000, dt, opts, room, frame, ps, showBattle ? me : null, u, zoom);
   count++;
   if (ms - mark > 1000) {
     const rate = 1000 / (ms - mark);

@@ -24,7 +24,7 @@ try:
    return p
   def click(p,a):print('click',a);p.locator('[data-act="'+a+'"]').first.evaluate('e=>e.click()')
   streak = os.getenv('NF_STREAK') == '1'
-  a=page(0);click(a,'create');a.select_option('#difficulty','-1');a.select_option('#goal','20' if streak else '1');click(a,'make')
+  a=page(0);click(a,'create');a.select_option('#difficulty','-1');a.select_option('#goal','5' if streak else '1');click(a,'make')
   a.wait_for_selector('h2:has-text("房间")')
   code=a.locator('h2').inner_text()[-6:]
   p=page(1);click(p,'join');p.fill('#code',code);click(p,'enter');click(p,'ready')
@@ -55,23 +55,28 @@ try:
   if streak:
    for n in range(1,6):
     a.wait_for_function("""n => {
-      const medal = document.querySelector('#hud #medal');
+      const medal = document.querySelector('#medal');
       return medal && !medal.hidden && medal.querySelectorAll('.pip[fill="white"]').length === n;
     }""",arg=n,timeout=15000)
     assert p.locator('#medal').is_hidden()
     assert a.locator('#medal .title i').text_content() == ('' if n==1 else '×'+str(n))
     print('streak',n)
-   a.mouse.up()
-   a.wait_for_selector('#medal',state='hidden',timeout=3500)
-   assert not errors,errors
-   b.close()
-   raise SystemExit(0)
-  a.wait_for_timeout(2000);print("frame",last,errors,a.evaluate("document.body.innerText.slice(-230)"))
-  a.wait_for_selector('h2:has-text("胜利")',timeout=20000)
+  # Kill and settlement arrive in the same tick. Only the killer sees the finish.
+  a.wait_for_selector('#overlay h2:has-text("胜利")',state='attached',timeout=15000)
   a.mouse.up()
+  assert a.locator('#medal.final-hit').is_visible(), "final hit was cleared by settlement"
+  assert a.locator('#overlay').is_hidden()
+  assert p.locator('#medal').is_hidden()
+  a.wait_for_timeout(300)
+  assert a.locator('#medal').is_visible()
+  if streak:
+   a.mouse.click(320,210)
+  a.wait_for_selector('h2:has-text("胜利")',timeout=800 if streak else 3000)
+  assert a.locator('#medal').is_hidden()
   p.wait_for_selector('h2:has-text("战败")')
   click(a,'start')
   for q in [a,p]:q.wait_for_selector('#hud:not([hidden])')
+  assert a.locator('#medal').is_hidden()
   print('score and rematch passed',errors)
   assert not errors
   b.close()
