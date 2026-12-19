@@ -617,17 +617,6 @@ nav .hotspot:hover {
     bottom: 26%;
   }
 }
-#medal {
-  position: absolute;
-  right: 4%;
-  top: 34%;
-  border-bottom: 2px solid #ffcf71;
-  padding: 10px 20px;
-  color: #ffcf71;
-  background: #051426cd;
-  opacity: 0;
-  font: italic 900 24px Arial;
-}
 .keygrid {
   display: grid;
   grid-template-columns: 1fr 1fr;

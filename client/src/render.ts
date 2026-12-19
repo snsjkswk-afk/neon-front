@@ -168,7 +168,11 @@ const particles = Array.from({ length: 300 }, () => ({
   o: new T.Object3D(),
   v: new T.Vector3(),
   ttl: 0,
+  shard: false,
 }));
+const sparkColor = new T.Color();
+const axis = new T.Vector3(0, 0, 1);
+const heading = new T.Vector3();
 const shock = Array.from({ length: 10 }, () => {
   const m = new T.Mesh(
     new T.RingGeometry(0.94, 1, 32),
@@ -183,15 +187,29 @@ const shock = Array.from({ length: 10 }, () => {
   return m;
 });
 let wave = 0;
-export function burst(x, y, z, c, count = 10) {
+export function burst(x, y, z, c, count = 10, streak = 0) {
+  const tier = Math.min(5, streak);
+  const accent = [c, 0x51fbff, 0x8bffdb, 0xe6aeff, 0xff9870, 0xffe772][tier];
+  if (tier) count += (quality ? 30 : 10) + tier * 4;
   if (count >= 10) {
     const ring = shock[wave++ % shock.length];
     ring.position.set(x, y, z);
     ring.scale.setScalar(0.12);
     ring.quaternion.copy(cam.quaternion);
-    ring.material.color.set(c);
+    ring.material.color.set(accent);
+    ring.userData.speed = tier ? 6 + tier * 0.7 : 2.7;
     ring.material.opacity = 0.92;
     ring.visible = true;
+    if (tier) {
+      const floor = shock[wave++ % shock.length];
+      floor.position.set(x, y - 0.92, z);
+      floor.rotation.set(-Math.PI / 2, 0, 0);
+      floor.scale.setScalar(0.3);
+      floor.userData.speed = 4 + tier * 0.5;
+      floor.material.color.set(accent);
+      floor.material.opacity = 0.85;
+      floor.visible = true;
+    }
   }
   for (let i = 0; i < count; i++) {
     const j = part++ % 300,
@@ -202,8 +220,16 @@ export function burst(x, y, z, c, count = 10) {
       Math.random() - 0.22,
       Math.random() - 0.5,
     ).multiplyScalar(7);
-    particles[j].ttl = count > 15 ? 0.65 : 0.22;
-    sparks.setColorAt(j, new T.Color(c));
+    const shard = tier > 0 && i % 3 !== 0;
+    particles[j].shard = shard;
+    if (shard) {
+      v.setLength(4 + Math.random() * 5 + tier * 0.45);
+      particles[j].ttl = 0.32 + Math.random() * 0.27;
+    } else particles[j].ttl = count > 15 ? 0.65 : 0.22;
+    sparks.setColorAt(
+      j,
+      sparkColor.set(shard ? (i % 4 ? accent : 0xffffff) : c),
+    );
   }
   sparks.instanceColor.needsUpdate = true;
 }
@@ -457,7 +483,7 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
   }
   for (const m of shock)
     if (m.visible) {
-      m.scale.addScalar(dt * 2.7);
+      m.scale.addScalar(dt * m.userData.speed);
       m.material.opacity -= dt * 2.8;
       if (m.material.opacity <= 0) m.visible = false;
     }
@@ -468,8 +494,16 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
     if (ttl <= 0) continue;
     v.y -= dt * 7;
     o.position.addScaledVector(v, dt);
-    o.rotation.x += dt * 6;
-    o.scale.setScalar(Math.min(1, ttl * 5));
+    if (particles[i].shard) {
+      o.quaternion.setFromUnitVectors(axis, heading.copy(v).normalize());
+      o.scale
+        .set(0.62, 0.62, 3 + ttl * 12)
+        .multiplyScalar(Math.min(1, ttl * 6));
+      v.multiplyScalar(Math.exp(-dt * 3));
+    } else {
+      o.rotation.x += dt * 6;
+      o.scale.setScalar(Math.min(1, ttl * 5));
+    }
     o.updateMatrix();
     sparks.setMatrixAt(i, o.matrix);
     particles[i].ttl -= dt;

@@ -1,0 +1,128 @@
+#medal {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+#medal.preview {
+  z-index: 12;
+  background: radial-gradient(
+    ellipse at center,
+    #030b1bf7 35%,
+    transparent 75%
+  );
+}
+#medal .edge {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse at center,
+    transparent 52%,
+    var(--burn) 135%
+  );
+  opacity: 0;
+}
+#medal.high .edge::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-conic-gradient(
+    from 7deg,
+    currentColor 0deg 0.35deg,
+    transparent 0.45deg 8deg,
+    currentColor 8.1deg 8.25deg,
+    transparent 8.3deg 19deg
+  );
+  mask: radial-gradient(ellipse closest-side, transparent 70%, #0009 135%);
+}
+#medal .fracture {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: clamp(240px, 42vh, 410px);
+  overflow: visible;
+  filter: drop-shadow(0 0 3px var(--burn));
+}
+#medal .crest svg {
+  overflow: visible;
+}
+#medal .shock,
+#medal .blades {
+  opacity: 0;
+}
+#medal .crest {
+  position: absolute;
+  left: 50%;
+  top: 76%;
+  font-size: clamp(14px, min(3.5vh, 3.5vw), 33px);
+  width: 12em;
+  text-align: center;
+  transform: translate(-50%, -50%) scale(var(--size));
+  text-shadow: 0 2px 4px #000;
+}
+#medal .crest svg {
+  display: block;
+  width: 100%;
+  filter: drop-shadow(0 2px 2px #010811) drop-shadow(0 0 7px var(--burn));
+}
+#medal .title {
+  position: relative;
+  margin: -0.75em auto 0;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    #030915ee 30% 70%,
+    transparent
+  );
+  font:
+    italic 1000 1em/1.32 Arial,
+    "Microsoft YaHei",
+    sans-serif;
+}
+#medal .title b {
+  font: inherit;
+  color: white;
+  letter-spacing: 0.1em;
+}
+#medal .title i {
+  font-size: 1.12em;
+}
+#medal .credit {
+  margin: 0 auto;
+  max-width: 94%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: max(12px, 0.52em);
+  padding: 0.15em 0.7em 0.25em;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    #001022e0 20% 80%,
+    transparent
+  );
+}
+#medal .credit span {
+  color: white;
+  margin-left: 0.35em;
+}
+#medal:not(.high) .extra,
+#medal:not(.max) .fire {
+  display: none;
+}
+#hud:has(#medal:not([hidden])) #call {
+  bottom: 5%;
+}
+@media (max-height: 650px), (max-width: 780px) {
+  #medal .crest {
+    top: 70%;
+    width: 10em;
+  }
+  #hud:has(#medal:not([hidden])) #call {
+    bottom: 2%;
+    font-size: 11px;
+    padding: 2px 6px;
+  }
+}

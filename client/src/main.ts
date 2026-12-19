@@ -14,6 +14,7 @@ import {
 import { adapt, render, flash, burst, resize, renderer, mouse } from "./render";
 import { preview } from "./preview";
 import { audio, tone, melody, sound, elimination, silence } from "./audio";
+import { finish, clearFinisher } from "./finisher";
 let sample = 0;
 const $ = (id: string) => document.getElementById(id) as any;
 const show = (id, on = true) => ($(id).hidden = !on);
@@ -257,6 +258,7 @@ function stop() {
   u.r = u.f = 0;
 }
 function popup(id = "", title = "", html = "", wide = false) {
+  clearFinisher();
   dialog = id;
   show("overlay", !!id);
   if (id) {
@@ -491,7 +493,7 @@ function configure() {
       slider("ambient", "环境音", 0, 1, 0.05) +
       slider("fx", "音效", 0, 1, 0.05) +
       actions(
-        button("listen", "试听连杀"),
+        button("listen", "预览连杀"),
         button("keys", "按键"),
         button("full", "全屏切换"),
         button("close", "完成", "primary"),
@@ -734,10 +736,9 @@ document.addEventListener("click", async (e) => {
       break;
     case "listen": {
       audio(opts);
-      if (!opts.master || !opts.feedback)
-        return msg("请先调高总音量和击杀反馈音量");
       const n = (sample++ % 5) + 1;
-      msg(n + " 连杀");
+      finish(n, "NEON FRONT", true);
+      if (!opts.master || !opts.feedback) msg("击杀反馈已静音");
       elimination(n);
       break;
     }
@@ -962,23 +963,10 @@ socket.on("kill", (a, b, n) => {
   if (!p || !q) return;
   if (q === me) defeatedBy = p.name;
   line("feed", tag(p) + "　›　" + tag(q) + (n >= 2 ? "　×" + n : ""));
-  burst(q.x, q.y + 1, q.z, q.team ? 0xff6b40 : 0x44ffff, 36);
+  burst(q.x, q.y + 1, q.z, q.team ? 0xff6b40 : 0x44ffff, 36, p === me ? n : 0);
   if (p === me) {
-    if (n >= 2) {
-      const badge = $("medal");
-      badge.textContent = "✦ " + n + " 连击";
-      badge.animate(
-        [
-          { opacity: 0, transform: "translateY(8px)" },
-          { opacity: 1, offset: 0.14 },
-          { opacity: 1, offset: 0.7 },
-          { opacity: 0 },
-        ],
-        1900,
-      );
-    }
+    finish(n, q.name);
     elimination(n);
-    tell("+100　" + q.name + (n > 1 ? "　" + n + " 连击" : ""));
   }
 });
 socket.on("fx", (a, id, rays) => {

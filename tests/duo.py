@@ -1,4 +1,4 @@
-"""Run after npm run build, with Python Playwright + Chromium installed."""
+"""Run after npm run build. Set NF_STREAK=1 for five consecutive eliminations."""
 from playwright.sync_api import sync_playwright
 import subprocess, os,json,time
 server=subprocess.Popen(['node','server/index.ts'],env={**os.environ,'PORT':'3132'})
@@ -23,7 +23,8 @@ try:
    p.wait_for_selector('#online:has-text("在线")',state='attached')
    return p
   def click(p,a):print('click',a);p.locator('[data-act="'+a+'"]').first.evaluate('e=>e.click()')
-  a=page(0);click(a,'create');a.select_option('#difficulty','-1');a.select_option('#goal','1');click(a,'make')
+  streak = os.getenv('NF_STREAK') == '1'
+  a=page(0);click(a,'create');a.select_option('#difficulty','-1');a.select_option('#goal','20' if streak else '1');click(a,'make')
   a.wait_for_selector('h2:has-text("房间")')
   code=a.locator('h2').inner_text()[-6:]
   p=page(1);click(p,'join');p.fill('#code',code);click(p,'enter');click(p,'ready')
@@ -51,6 +52,20 @@ try:
   a.wait_for_timeout(300)
   assert a.evaluate('!!document.pointerLockElement')
   a.mouse.down()
+  if streak:
+   for n in range(1,6):
+    a.wait_for_function("""n => {
+      const medal = document.querySelector('#hud #medal');
+      return medal && !medal.hidden && medal.querySelectorAll('.pip[fill="white"]').length === n;
+    }""",arg=n,timeout=15000)
+    assert p.locator('#medal').is_hidden()
+    assert a.locator('#medal .title i').text_content() == ('' if n==1 else '×'+str(n))
+    print('streak',n)
+   a.mouse.up()
+   a.wait_for_selector('#medal',state='hidden',timeout=3500)
+   assert not errors,errors
+   b.close()
+   raise SystemExit(0)
   a.wait_for_timeout(2000);print("frame",last,errors,a.evaluate("document.body.innerText.slice(-230)"))
   a.wait_for_selector('h2:has-text("胜利")',timeout=20000)
   a.mouse.up()
