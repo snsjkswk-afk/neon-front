@@ -258,9 +258,15 @@ const tell = (m) => {
 };
 function stop() {
   pending.clear();
+  stats = false;
+  show("board", false);
   tap = zoom = false;
   for (let k of ["fire", "jump", "run", "low", "reload"]) u[k] = false;
   u.r = u.f = 0;
+  // A background tab can suspend the 30 Hz input timer before its next tick.
+  // Send a reliable release now, retaining view angles and the selected slot.
+  if (room?.phase === "play" && frame && socket.connected)
+    socket.emit("input", { ...u });
 }
 function popup(id = "", title = "", html = "", wide = false) {
   if (id !== "end" || !keepFinalHit()) clearFinisher();
@@ -1052,11 +1058,10 @@ document.onmouseup = (e) => {
   if (!e.button) u.fire = false;
   if (e.button === 2) zoom = false;
 };
-window.onblur = () => {
-  stop();
-  show("board", false);
-  stats = false;
-};
+window.addEventListener("blur", stop);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) stop();
+});
 document.onkeydown = (e) => {
   if (dialog === "keys") {
     e.preventDefault();
