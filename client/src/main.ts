@@ -1063,6 +1063,13 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) stop();
 });
 document.onkeydown = (e) => {
+  // Candidate selection belongs to the IME. Some browsers still report 229
+  // on the commit key after isComposing has switched back to false.
+  if (
+    e.target instanceof HTMLInputElement &&
+    (e.isComposing || e.keyCode === 229)
+  )
+    return;
   if (dialog === "keys") {
     e.preventDefault();
     if (e.code === "Escape") {

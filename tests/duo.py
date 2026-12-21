@@ -5,11 +5,12 @@ server=subprocess.Popen(['node','server/index.ts'],env={**os.environ,'PORT':'313
 try:
  with sync_playwright() as pw:
   b=pw.chromium.launch(executable_path=os.getenv("CHROMIUM","/usr/bin/chromium"),args=['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader'])
-  last={};ids={};seen={};errors=[]
+  last={};ids={};seen={};errors=[];messages=[]
   def observe(idx,data):
    if not isinstance(data,str) or not data.startswith('42['):return
    m=json.loads(data[2:])
    if m[0]=='identity':ids[idx]=m[1]
+   if m[0]=='chat' and idx==1:messages.append(m[1])
    if m[0]=='frame':
     for k,v in m[1]['d'].items():
      last[k]=v;seen.setdefault((idx,k),[]).append(v[0])
@@ -30,6 +31,23 @@ try:
   p=page(1);click(p,'join');p.fill('#code',code);click(p,'enter');click(p,'ready')
   a.wait_for_selector('td:has-text("已准备")');click(a,'start')
   for q in [a,p]:q.wait_for_selector('#health:has-text("100")')
+  # Simulate IME candidate keys in a real composition, then submit once.
+  a.bring_to_front()
+  a.keyboard.press('Enter')
+  chat=a.locator('#chat')
+  ime=a.context.new_cdp_session(a)
+  ime.send('Input.imeSetComposition',dict(text='jihe',selectionStart=4,selectionEnd=4))
+  for key,code,composing in [('Enter',13,True),('Escape',27,True),('Enter',229,False)]:
+   chat.dispatch_event('keydown',dict(code=key,keyCode=code,isComposing=composing))
+   assert chat.is_visible() and chat.input_value()=='jihe', 'IME interrupted by '+key
+   assert a.locator('#overlay').is_hidden()
+  ime.send('Input.insertText',dict(text='集合'))
+  assert chat.input_value()=='集合'
+  a.keyboard.press('Enter')
+  p.wait_for_selector('#log div:has-text("集合")',timeout=3000)
+  assert chat.is_hidden() and len(messages)==1 and messages[0].endswith('集合'),messages
+  ime.detach()
+  print('IME confirmation and chat delivery passed')
   a.wait_for_timeout(3100)
   for i,q in enumerate([a,p]):
    q.bring_to_front()
