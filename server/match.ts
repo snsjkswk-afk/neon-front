@@ -64,6 +64,7 @@ export function spawn(r, p, reset = false, opening = false) {
     slideAngle: 0,
     slideWait: 0,
     dashQueued: false,
+    jumpQueued: false,
     dashWait: 0,
     dashAngle: 0,
     recoverAt: 0,
@@ -258,9 +259,12 @@ function player(r, p) {
     return;
   }
   if (p.bot) think(r, p);
-  else if (Date.now() - p.last > 450)
+  else if (Date.now() - p.last > 450) {
     p.u = { ...empty(), a: p.a, b: p.b, slot: p.slot };
-  const u = p.u;
+    p.jumpQueued = false;
+  }
+  const u = p.jumpQueued && !p.u.jump ? { ...p.u, jump: true } : p.u;
+  p.jumpQueued = false;
   p.a = u.a;
   p.b = u.b;
   if (p.dashWait) p.dashWait--;

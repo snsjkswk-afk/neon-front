@@ -110,6 +110,7 @@ io.on("connection", (s) => {
       // A fast resume can run a tick before the first fresh input arrives.
       b.u = { ...empty(), a: b.a, b: b.b, slot: b.slot };
       b.dashQueued = false;
+      b.jumpQueued = false;
       const next = humans(a).find((q) => !q.off);
       if (a.host === b.id && next) a.host = next.id;
       a.lobby();
@@ -276,6 +277,9 @@ io.on("connection", (s) => {
   });
   s.on("input", (u) => {
     if (!p || p.sid !== s.id || !u || r.phase !== "play") return;
+    // A normal keyup can arrive in the same tick. Focus loss cancels the tap.
+    if (u.release) p.jumpQueued = false;
+    else if (u.jump && p.ground && !p.dead && r.ticks >= 0) p.jumpQueued = true;
     p.u = {
       a: num(u.a, -10000, 10000),
       b: num(u.b, -1.5, 1.5),

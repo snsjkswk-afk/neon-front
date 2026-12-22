@@ -171,7 +171,8 @@ let u = {
   slot: 0,
   ping: 0,
 };
-let tap = false;
+let tap = false,
+  jumpTap = false;
 let call = null,
   impactAt = 0,
   bearing = 0,
@@ -260,13 +261,13 @@ function stop() {
   pending.clear();
   stats = false;
   show("board", false);
-  tap = zoom = false;
+  tap = jumpTap = zoom = false;
   for (let k of ["fire", "jump", "run", "low", "reload"]) u[k] = false;
   u.r = u.f = 0;
   // A background tab can suspend the 30 Hz input timer before its next tick.
   // Send a reliable release now, retaining view angles and the selected slot.
   if (room?.phase === "play" && frame && socket.connected)
-    socket.emit("input", { ...u });
+    socket.emit("input", { ...u, release: true });
 }
 function popup(id = "", title = "", html = "", wide = false) {
   if (id !== "end" || !keepFinalHit()) clearFinisher();
@@ -1163,6 +1164,18 @@ document.onkeydown = (e) => {
   }
   if (k in controls) e.preventDefault();
   pending.add(k);
+  if (
+    k === "Space" &&
+    !e.repeat &&
+    frame?.t >= 0 &&
+    !me.dead &&
+    socket.connected
+  ) {
+    // A short press may end before either the next render or the 30 Hz send.
+    jumpTap = true;
+    read();
+    socket.emit("input", { ...u });
+  }
 };
 document.onkeyup = (e) => {
   pending.delete(logical(e.code));
@@ -1411,6 +1424,7 @@ function loop(ms) {
   }
   if (active && frame.t >= 0 && !me.dead) {
     read();
+    if (jumpTap) u.jump = true;
     if (me.ground && u.jump) tone(200, 0.18);
     if (
       me.ground &&
@@ -1430,6 +1444,7 @@ function loop(ms) {
       tone(me.y > 0 ? 180 : me.y < 0 ? 64 : 100, 0.085, 0.055);
     }
   }
+  jumpTap = false;
   if (active) feedback(ms);
   // Keep rendering the last shot without resuming input or prediction.
   const showBattle = active || (room?.phase === "end" && playingFinalHit());

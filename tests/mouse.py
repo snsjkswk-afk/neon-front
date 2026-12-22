@@ -3,6 +3,19 @@ import json, math, os, subprocess
 from playwright.sync_api import sync_playwright
 
 samples, errors = [], []
+frames = []
+def incoming(packet):
+    if not isinstance(packet, str) or not packet.startswith('42['):
+        return
+    event, *args = json.loads(packet[2:])
+    if event == "identity":
+        frames.clear()
+        incoming.uid = args[0]
+    if event == "frame":
+        state = args[0]["d"].get(incoming.uid)
+        if state:
+            frames.append((args[0]["t"], state[1]))
+
 def outgoing(packet):
     if isinstance(packet, str) and packet.startswith('42["input",'):
         u = json.loads(packet[2:])[1]
@@ -14,6 +27,7 @@ try:
         b = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"), args=["--enable-unsafe-swiftshader","--use-angle=swiftshader"])
         p = b.new_page(viewport={"width":1000,"height":600})
         p.on("websocket", lambda ws: ws.on("framesent", outgoing))
+        p.on("websocket", lambda ws: ws.on("framereceived", incoming))
         p.on("pageerror", lambda exc: errors.append(str(exc)))
         p.add_init_script("localStorage.nf=JSON.stringify({quality:0})")
         # Simulate background throttling without pausing WebSocket delivery.
@@ -75,6 +89,32 @@ try:
             if action == "chat":
                 p.keyboard.press("Enter")
             p.evaluate("window.freezeInput = false")
+        assert frames[-1][0] >= 0 and frames[-1][1] == 0
+        # Both key events happen in the same JS task, between input samples.
+        def tap_jump():
+            p.evaluate("""() => {
+              for (const type of ['keydown', 'keyup'])
+                document.dispatchEvent(new KeyboardEvent(type, {code:'Space'}));
+            }""")
+        start = len(frames)
+        tap_jump()
+        p.wait_for_timeout(250)
+        assert frames[-1][1] > 0, "short tap never reached the server"
+        tap_jump()
+        p.wait_for_timeout(950)
+        heights = [y for _, y in frames[start:]]
+        assert heights[-1] == 0 and 1 < max(heights) < 1.5, heights
+        assert sum(y > 0 and (i == 0 or heights[i-1] == 0) for i,y in enumerate(heights)) == 1
+        print("short tap registered, no midair or delayed second jump")
+        start = len(frames)
+        p.keyboard.down("Space")
+        p.wait_for_timeout(1100)
+        p.keyboard.up("Space")
+        p.wait_for_timeout(700)
+        heights = [y for _, y in frames[start:]]
+        assert heights[-1] == 0 and sum(y > 1 and (i == 0 or heights[i-1] <= 1)
+                                         for i,y in enumerate(heights)) == 2, heights
+        print("holding jump still repeats on landing")
         assert not errors, errors
         b.close()
 finally:

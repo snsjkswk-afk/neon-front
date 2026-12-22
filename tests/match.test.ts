@@ -84,6 +84,21 @@ function arena() {
   r.ticks = 5;
   return r;
 }
+test("a jump released before the tick is consumed once and expires on timeout", () => {
+  const r = arena();
+  const [fresh, stale] = r.ps;
+  fresh.last = Date.now();
+  stale.last = fresh.last - 500;
+  fresh.jumpQueued = stale.jumpQueued = true;
+  fresh.u.jump = stale.u.jump = false;
+  step(r);
+  assert.ok(fresh.y > 0);
+  assert.equal(fresh.u.jump, false);
+  assert.equal(stale.y, 0);
+  assert.ok(r.ps.every((p) => !p.jumpQueued));
+  for (let i = 0; i < 30; i++) step(r);
+  assert.ok(r.ps.every((p) => p.ground && p.y === 0));
+});
 test("dash travels 4.2 m, respects cooldown and walls", () => {
   const r = arena(),
     p = r.ps[0];
