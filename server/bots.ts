@@ -132,7 +132,9 @@ export function think(r, p) {
   const order =
     call && call.until > r.ticks && call.followers.includes(p.id) ? call : null;
   const hot = r.mode === "HOT" ? hotspot(r.ticks).index : -1;
+  const looseCore = r.mode === "CORE" && !r.object.holder;
   if (
+    p.looseCore !== looseCore ||
     (r.object && (r.ticks + p.seed) % 39 === 0) ||
     p.order !== order ||
     p.lastHot !== hot ||
@@ -141,12 +143,17 @@ export function think(r, p) {
     p.stuck > 12
   ) {
     p.order = order;
+    p.looseCore = looseCore;
     p.lastHot = hot;
     p.retryAt = r.ticks + 30;
     let [x, z] = zones[(p.seed + Math.floor(r.ticks / 360)) % 3];
     if (order) {
       x = order.x;
       z = order.z;
+    } else if (looseCore) {
+      // Formation offsets plus route tolerance can exceed the pickup radius.
+      x = r.object.x;
+      z = r.object.z;
     } else if (r.object) {
       const spacing = [0.45, 1.2, 2.1][p.seed % 3];
       x = r.object.x + Math.cos(p.seed * 2.4) * spacing;

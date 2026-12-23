@@ -54,6 +54,17 @@ test("core follows holder and resets on elimination", () => {
   step(r);
   assert.equal(r.object.holder, null);
 });
+test("every isolated bot can collect the unclaimed core from its spawn", () => {
+  for (const map of ["日落", "天际都市", "极地基地"]) {
+    for (let seed = 1; seed <= 15; seed++) {
+      const r = game("CORE", map, true);
+      const bot = r.ps.find((p) => p.seed === seed);
+      r.ps = [bot];
+      for (let i = 0; i < 270 && !r.object.holder; i++) step(r);
+      assert.equal(r.object.holder, bot.id, map + " bot " + seed);
+    }
+  }
+});
 test("escort moves, contest stops, delivery grants bonus", () => {
   const r = game("ESCORT"),
     [p, q] = r.ps;
