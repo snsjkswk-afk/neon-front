@@ -1,7 +1,47 @@
 import { chime } from "./chime";
 let ctx, opts;
 let bus: GainNode | undefined;
+let finishUntil = 0;
+let texture: AudioBuffer | undefined;
+// Band-limited air and a short metallic snap, shared by both sound sets.
+function accent(
+  output: GainNode,
+  start: number,
+  duration: number,
+  rising: boolean,
+) {
+  if (!texture || texture.sampleRate !== ctx.sampleRate) {
+    texture = ctx.createBuffer(
+      1,
+      Math.ceil(ctx.sampleRate * 0.4),
+      ctx.sampleRate,
+    );
+    const data = texture.getChannelData(0);
+    let seed = 31;
+    for (let i = 0; i < data.length; i++)
+      data[i] = (seed = (seed * 16807) % 2147483647) / 1073741824 - 1;
+  }
+  const source = ctx.createBufferSource(),
+    filter = ctx.createBiquadFilter(),
+    envelope = ctx.createGain();
+  source.buffer = texture;
+  filter.type = "bandpass";
+  filter.frequency.setValueAtTime(rising ? 460 : 5400, start);
+  filter.frequency.exponentialRampToValueAtTime(
+    rising ? 5800 : 700,
+    start + duration,
+  );
+  envelope.gain.setValueAtTime(0, start);
+  envelope.gain.linearRampToValueAtTime(
+    rising ? 0.14 : 0.35,
+    start + (rising ? duration * 0.83 : 0.002),
+  );
+  envelope.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+  source.connect(filter).connect(envelope).connect(output);
+  source.start(start, 0, duration);
+}
 export function silence() {
+  finishUntil = 0;
   if (!bus) return;
   bus.gain.setTargetAtTime(0, ctx.currentTime, 0.008);
   bus = undefined;
@@ -14,6 +54,12 @@ export function elimination(streak: number) {
   output.gain.value = opts.master * opts.feedback;
   output.connect(ctx.destination);
   const now = ctx.currentTime;
+  if (streak >= 4) {
+    const landing = streak === 4 ? 0.215 : 0.244;
+    accent(output, now, landing, true);
+    accent(output, now + landing, streak === 4 ? 0.16 : 0.34, false);
+    finishUntil = now + (streak === 4 ? 0.73 : 0.9);
+  }
   for (const note of chime(streak, opts.timbre === 1)) {
     const osc = ctx.createOscillator(),
       env = ctx.createGain(),
@@ -26,6 +72,11 @@ export function elimination(streak: number) {
     osc.frequency.exponentialRampToValueAtTime(note.to, end);
     env.gain.setValueAtTime(0, start);
     env.gain.linearRampToValueAtTime(note.gain, start + 0.003);
+    if (streak >= 4 && note.length >= 0.2 && note.from === note.to)
+      env.gain.exponentialRampToValueAtTime(
+        note.gain * 0.22,
+        start + note.length * 0.57,
+      );
     env.gain.exponentialRampToValueAtTime(0.0001, end);
     osc.connect(env).connect(pan).connect(output);
     osc.start(start);
@@ -103,6 +154,8 @@ export function sound(p, me, a, id) {
   );
 }
 export function melody(win) {
+  // A match-winning elimination and the result packet arrive on the same tick.
+  if (ctx && ctx.currentTime < finishUntil) return;
   (win ? [392, 493, 587, 784] : [392, 349, 293, 196]).forEach((n, i) =>
     setTimeout(() => tone(n, 0.6, 0.09, 0, true), i * 170),
   );

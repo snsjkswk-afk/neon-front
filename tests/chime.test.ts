@@ -2,6 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { chime } from "../client/src/chime.ts";
 
+test("four sweeps upward and five lands a second bass hit with a wide chord", () => {
+  for (const bright of [true, false]) {
+    assert.ok(chime(4, bright).some((n) => n.to > n.from * 2));
+    const finale = chime(5, bright).filter((n) => n.delay > 0.2);
+    assert.ok(finale.some((n) => n.to < 50 && n.pan === 0));
+    assert.ok(finale.some((n) => n.pan < -0.4 && n.length > 0.45));
+    assert.ok(finale.some((n) => n.pan > 0.4 && n.length > 0.45));
+  }
+});
+
 test("both sound sets rise through five tiers with bounded tails", () => {
   for (const bright of [true, false]) {
     let pitch = 0;
