@@ -25,7 +25,12 @@ try:
    return p
   def click(p,a):print('click',a);p.locator('[data-act="'+a+'"]').first.evaluate('e=>e.click()')
   streak = os.getenv('NF_STREAK') == '1'
-  a=page(0);click(a,'create');a.select_option('#difficulty','-1');a.select_option('#goal','5' if streak else '1');click(a,'make')
+  a=page(0)
+  assert a.locator('#keyArt').evaluate('e=>e.complete && e.naturalWidth>0')
+  for live in [True,False]:
+   a.click('[data-act="scene"]')
+   assert a.locator('#menu.live').count()==int(live)
+  click(a,'create');a.select_option('#difficulty','-1');a.select_option('#goal','5' if streak else '1');click(a,'make')
   a.wait_for_selector('h2:has-text("房间")')
   code=a.locator('h2').inner_text()[-6:]
   p=page(1);click(p,'join');p.fill('#code',code);click(p,'enter');click(p,'ready')

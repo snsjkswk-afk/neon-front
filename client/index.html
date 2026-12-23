@@ -10,6 +10,8 @@
   <body>
     <canvas id="world"></canvas>
     <div id="menu">
+      <img id="keyArt" src="/src/harbor-dawn.jpg" alt="" fetchpriority="high" />
+      <div class="embers" aria-hidden="true"></div>
       <header>
         <div class="brand">
           <svg viewBox="0 0 68 40">
@@ -20,9 +22,15 @@
             <path fill="#ff6431" d="M50 39 61 15H68L57 39Z" /></svg
           >霓虹前线
         </div>
+        <div class="tools">
+          <button data-act="modes">模式选择</button>
+          <button data-act="skin">角色选择</button>
+          <button data-act="kit">装备仓库</button>
+          <button data-act="settings">游戏设置</button>
+        </div>
         <div class="profile">
           <button data-act="career" id="level">LV 1</button
-          ><small id="online"></small><i id="avatar">✦</i
+          ><i id="avatar">✦</i
           ><input
             id="name"
             maxlength="12"
@@ -33,38 +41,31 @@
       </header>
       <main>
         <div class="eyebrow">
-          <b></b> 08 &nbsp; VS &nbsp; 08 &nbsp; / &nbsp; ONLINE ARENA
+          <b></b> 08 VS 08　 /　 ONLINE ARENA
         </div>
         <h1>NEON<br /><em>FRONT</em></h1>
         <nav>
           <button data-act="quick" class="primary">
-            <span>快速开始</span><strong>❯❯</strong>
+            <span>快速开始</span><small>QUICK PLAY</small><svg viewBox="0 0 32 24"><path d="M3 2l10 10L3 22M16 2l10 10-10 10"/></svg>
           </button>
           <div class="pair">
-            <button data-act="create">＋　创建房间</button
-            ><button data-act="join">↗　加入房间</button>
+            <button data-act="create"><svg viewBox="0 0 24 24"><path d="M3 12h18M12 3v18"/></svg>创建房间</button>
+            <button data-act="join"><svg viewBox="0 0 24 24"><path d="M12 3h8v18h-8M2 12h13m-5-5 5 5-5 5"/></svg>加入房间</button>
           </div>
           <div class="pair">
-            <button data-act="hot" class="hotspot">◎　移动热点</button>
-            <button data-act="list">☰　房间列表</button>
-          </div>
-          <div class="pair">
-            <button data-act="skin">♙　角色选择</button
-            ><button data-act="kit">◇　装备仓库</button>
-          </div>
-          <div class="pair">
-            <button data-act="modes">◈　模式选择</button
-            ><button data-act="settings">⚙　游戏设置</button>
+            <button data-act="list"><svg viewBox="0 0 24 24"><path d="M3 5h3m3 0h12M3 12h3m3 0h12M3 19h3m3 0h12"/></svg>房间列表</button>
+            <button data-act="hot"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 0v7m0 10v7M0 12h7m10 0h7"/></svg>移动热点</button>
           </div>
         </nav>
       </main>
-      <div class="tag">
-        <div>OPERATOR　 /　0<span id="skinNo">1</span></div>
-        <b id="heroName">霜降</b> <span id="kitName"></span>
-      </div>
+      <button class="tag" data-act="scene" aria-pressed="false">
+        <div>LOADOUT　/　0<span id="skinNo">1</span></div>
+        <b id="heroName">霜降</b><span id="kitName"></span>
+        <small id="sceneLabel">查看 3D 角色　↗</small>
+      </button>
       <footer>
-        <span>NF　 //　 <b>01</b>　 霓虹港湾　 ·　 NEON HARBOR</span
-        ><span>F11　全屏　　 F3　性能　　 V.2.0</span>
+        <small id="online"></small><span>NF　 //　 <b>01</b>　 霓虹港湾　 ·　 NEON HARBOR</span>
+        <span>F11　全屏　　 F3　性能</span>
       </footer>
     </div>
     <div id="hud" hidden>

@@ -125,7 +125,21 @@ function keys() {
       actions(button("defaults", "恢复默认"), button("settings", "完成")),
   );
 }
+const embers = document.querySelector(".embers");
+for (let i = 0; i < 20; i++) {
+  const spark = document.createElement("i");
+  spark.style.left = (i * 37) % 97 + "%";
+  spark.style.animationDelay = -i * 0.35 + "s";
+  embers.append(spark);
+}
+function lobbyScene() {
+  const live = !!opts.liveScene;
+  $("menu").classList.toggle("live", live);
+  $("sceneLabel").textContent = live ? "返回港湾插画　↗" : "查看 3D 角色　↗";
+  $("sceneLabel").parentElement.setAttribute("aria-pressed", String(live));
+}
 const save = () => {
+  lobbyScene();
   localStorage.nf = JSON.stringify(opts);
   $("skinNo").textContent = opts.skin + 1;
   $("heroName").textContent = ["霜降", "赤潮", "暮影"][opts.skin];
@@ -137,6 +151,12 @@ $("name").oninput = (e) => {
   save();
 };
 save();
+$("keyArt").onerror = () => {
+  opts.liveScene = true;
+  lobbyScene();
+  $("sceneLabel").parentElement.hidden = true;
+};
+if ($("keyArt").complete && !$("keyArt").naturalWidth) $("keyArt").onerror();
 resize(opts.quality);
 let room: any,
   me: any,
@@ -719,6 +739,10 @@ document.addEventListener("click", async (e) => {
       save();
       popup();
       break;
+    case "scene":
+      opts.liveScene = !opts.liveScene;
+      save();
+      break;
     case "skin":
       popup(
         "skin",
@@ -732,6 +756,7 @@ document.addEventListener("click", async (e) => {
       break;
     case "setskin":
     case "setkit":
+      if (act === "setskin") opts.liveScene = true;
       opts[act.slice(3)] = +val;
       save();
       popup();
@@ -1448,7 +1473,8 @@ function loop(ms) {
   if (active) feedback(ms);
   // Keep rendering the last shot without resuming input or prediction.
   const showBattle = active || (room?.phase === "end" && playingFinalHit());
-  render(ms / 1000, dt, opts, room, frame, ps, showBattle ? me : null, u, zoom);
+  if ($("menu").hidden || opts.liveScene)
+    render(ms / 1000, dt, opts, room, frame, ps, showBattle ? me : null, u, zoom);
   count++;
   if (ms - mark > 1000) {
     const rate = 1000 / (ms - mark);
