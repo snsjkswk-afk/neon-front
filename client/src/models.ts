@@ -40,7 +40,14 @@ export function bake(o) {
   for (let luminous of [false, true]) {
     const geos = [];
     for (let m of [...o.children]) {
-      if (!m.isMesh || !!m.material.isMeshBasicMaterial !== luminous) continue;
+      // The vertex-colour batches cannot preserve signage or glass.
+      if (
+        !m.isMesh ||
+        m.material.map ||
+        m.material.transparent ||
+        !!m.material.isMeshBasicMaterial !== luminous
+      )
+        continue;
       m.updateMatrix();
       let g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
       g.applyMatrix4(m.matrix);
@@ -202,6 +209,22 @@ export function pilot(team, skin = 0, hero = false) {
     );
   const plate = (...a) => part(body, ...a),
     helm = (...a) => part(head, ...a);
+  // Faceted helmet brow, curved visor and layered shoulder caps.
+  function shellPart(parent, color, x, y, z, w, h, depth, glow = false) {
+    const m = new T.Mesh(
+      new T.SphereGeometry(1, hero ? 20 : 10, hero ? 12 : 6),
+      glow
+        ? new T.MeshBasicMaterial({ color })
+        : new T.MeshStandardMaterial({ color }),
+    );
+    m.position.set(x, y, z);
+    m.scale.set(w, h, depth);
+    parent.add(m);
+    return m;
+  }
+  shellPart(head, shell, 0, 0.108, 0, 0.227, 0.159, 0.222);
+  shellPart(head, black, 0, 0.014, -0.174, 0.218, 0.104, 0.114);
+  shellPart(head, cyan, 0, 0.014, -0.195, 0.197, 0.035, 0.102, true);
   plate(black, 0, 1.14, 0, 0.44, 0.64, 0.29, 0.08);
   plate(steel, 0, 1.22, 0.195, 0.43, 0.55, 0.22);
   plate(black, 0, 1.44, 0, 0.29, 0.27, 0.27);
@@ -218,6 +241,17 @@ export function pilot(team, skin = 0, hero = false) {
   const legs = [];
   for (let s of [-1, 1]) {
     const leg = new T.Bone();
+    shellPart(
+      body,
+      shell,
+      s * 0.373,
+      1.373,
+      0,
+      0.154,
+      0.147,
+      0.203,
+    ).rotation.z = -s * 0.43;
+    shellPart(body, accent, s * 0.461, 1.373, 0, 0.074, 0.109, 0.157);
     leg.position.set(s * 0.135, 0.87, 0);
     rig.add(leg);
     const knee = new T.Bone();

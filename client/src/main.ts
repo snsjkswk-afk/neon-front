@@ -5,7 +5,7 @@ import {
   rallyLifetime,
   rallyCooldown,
   move,
-  pads,
+  padsFor,
   layout,
   zones,
   clamp,
@@ -1364,12 +1364,19 @@ function hud() {
   ctx.save();
   ctx.translate(102, 72);
   ctx.scale(3, 3);
-  ctx.fillStyle = "#597491";
+  for (const b of layout(room.map)) {
+    if (b.k === "slab" || b.k === "roof" || b.k === "canopy") continue;
+    ctx.fillStyle =
+      b.k === "bridge" || b.k === "step"
+        ? "#69d2ff65"
+        : b.k === "ramp" || b.k === "tunnel"
+          ? "#283951"
+          : "#597491";
+    ctx.fillRect(b.x - b.w / 2, b.z - b.d / 2, b.w, b.d);
+  }
   ctx.fillStyle = "#7cffdf";
-  for (const [x, z] of pads) ctx.fillRect(x - 0.65, z - 0.65, 1.3, 1.3);
-  ctx.fillStyle = "#597491";
-  for (let b of layout(room.map))
-    if (b.y > 0) ctx.fillRect(b.x - b.w / 2, b.z - b.d / 2, b.w, b.d);
+  for (const [x, z] of padsFor(room.map))
+    ctx.fillRect(x - 0.65, z - 0.65, 1.3, 1.3);
   if (frame.object) {
     ctx.save();
     ctx.translate(frame.object.x, frame.object.z);
@@ -1453,7 +1460,9 @@ function loop(ms) {
     if (me.ground && u.jump) tone(200, 0.18);
     if (
       me.ground &&
-      pads.some(([x, z]) => Math.hypot(me.x - x, me.z - z) < 1.45) &&
+      padsFor(room.map).some(
+        ([x, z]) => Math.hypot(me.x - x, me.z - z) < 1.45,
+      ) &&
       !award
     )
       tell(physical("Space") + " · 弹射跳跃");

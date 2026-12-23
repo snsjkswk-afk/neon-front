@@ -14,9 +14,11 @@ function navigation(p) {
   const blocks = layout(p.map);
   if (meshes.has(blocks)) return meshes.get(blocks);
   const mesh = new Map<number, any>();
+  const trench = blocks.some((b) => b.k === "tunnel");
   for (let x = -32; x <= 32; x++)
     for (let z = -22; z <= 22; z++) {
-      if (z >= 12 && z <= 18 && Math.abs(x) >= 8 && Math.abs(x) <= 22) continue;
+      if (trench && z >= 12 && z <= 18 && Math.abs(x) >= 8 && Math.abs(x) <= 22)
+        continue;
       if (
         blocks.some(
           (b) =>

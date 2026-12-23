@@ -49,42 +49,69 @@ for (const s of [-1, 1]) {
   for (let z of [-5, 5]) solid(s * 30, 1.6, z, 7, 3.2, 0.5, "wall");
   solid(s * 32, 1.6, 0, 0.5, 3.2, 5, "wall");
 }
-const fixed = blocks.filter((b) => !["car", "cargo", "crate"].includes(b.k));
-function district(rows: number[][]) {
-  const list = fixed.slice();
-  for (const s of [-1, 1])
-    for (const [x, z, w, h, d] of rows)
-      list.push({
-        x: x * s,
-        z: z * (Math.abs(z) < 6 ? s : 1),
-        w,
-        h,
-        d,
-        y: h / 2,
-        k: h < 1.6 ? "crate" : "cargo",
-      });
+// The harbour alone has a freight underpass. Only spawn bunkers and
+// perimeter barriers are shared between districts.
+function district(city: boolean) {
+  const list = blocks.filter((b) => ["rim", "roof", "wall"].includes(b.k));
+  function put(
+    k: string,
+    x: number,
+    z: number,
+    w: number,
+    d: number,
+    h: number,
+    bottom = 0,
+  ) {
+    list.push({ x, z, w, d, h, y: bottom + h / 2, k });
+  }
+  put("slab", 0, 0, 68, 48, 4, -4);
+  if (city) {
+    // Two parallel shopping galleries linked over B. All four staircases
+    // face the spawns. The centre stays open for ground-level escorts.
+    put("bridge", 0, 0, 4, 13, 0.4, 2.8);
+    for (const s of [-1, 1]) {
+      put("bridge", 0, s * 8.5, 20, 4, 0.4, 2.8);
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < 16; i++)
+          put("step", side * (10.25 + i * 0.5), s * 8.5, 0.5, 4, 3.2 - i * 0.2);
+        put("tower", side * 7, s * 8.5, 2.6, 3.2, 3);
+        put("mast", side * 7, s * 8.5, 0.34, 0.34, 6.8, 3.2);
+        put("parapet", side * 5, s * 10.28, 5, 0.42, 1.05, 3.2);
+        put("store", side * 21, s * 6.6, 3.8, 5.6, 4.5);
+        put("store", side * 12, s * 16.8, 7, 3.8, 3.9);
+        put("crate", side * 24, s * 18, 3, 2, 1.3);
+        put("crate", side * 4.5, s * 3.9, 2.6, 1.5, 1.28);
+      }
+      put("parapet", s * 1.8, 0, 0.38, 5, 0.85, 3.2);
+    }
+  } else {
+    // A pair of walk-through laboratories with side doors. The doors
+    // on the inner and outer walls line up with the central snowfield.
+    for (const s of [-1, 1]) {
+      put("canopy", s * 14, 0, 13, 13, 0.55, 4.2);
+      for (const side of [-1, 1]) {
+        for (const x of [8, 20])
+          put("panel", s * x, side * 4.35, 0.8, 4.2, 4.2);
+        for (const x of [10.2, 17.8])
+          put("panel", s * x, side * 6.1, 3.6, 0.8, 4.2);
+        put("cell", s * 16.9, side * 3.5, 2.2, 2.2, 3.9);
+        put("crate", s * 5, side * 4.5, 2.5, 1.7, 1.35);
+        put("cell", s * 24, side * 12, 3, 3, 5.2);
+      }
+      put("panel", s * 10, -16, 1, 8, 3.5);
+      put("cell", s * 5, -20, 3.2, 3.2, 5.5);
+      put("panel", s * 16, 15, 8, 1, 3.4);
+      put("panel", s * 8, 19, 1, 6, 3.4);
+      put("crate", s * 5, 12, 3, 2, 1.35);
+      put("crate", s * 19, -18, 4, 2, 1.2);
+    }
+    put("canopy", 0, 19, 17, 6, 0.48, 3.4);
+    put("cell", 0, 21, 2.5, 2.5, 3.4);
+  }
   return list;
 }
-const skyDeck = district([
-  [5, 5, 5, 3.5, 2],
-  [12, 2.6, 2, 1.35, 3],
-  [21, 7, 6, 3, 2],
-  [25, -9, 2, 4, 8],
-  [9, -16, 2, 4, 7],
-  [17, -19, 6, 1.35, 2],
-  [4, 20, 3, 1.35, 2],
-  [27, 20, 3, 3, 2],
-]);
-const polar = district([
-  [9, 4, 8, 2.8, 2],
-  [20, 3, 4, 1.35, 2],
-  [23, -14, 3, 3.6, 7],
-  [15, -17, 5, 3, 3],
-  [5, -20, 2, 1.35, 4],
-  [5, -6, 2, 1.4, 2],
-  [17, 9, 3, 3.4, 4],
-  [13, 21, 6, 2.8, 2],
-]);
+const skyDeck = district(true);
+const polar = district(false);
 export const layout = (map?: string) =>
   map === "天际都市" ? skyDeck : map === "极地基地" ? polar : blocks;
 export const zones = [
@@ -124,6 +151,12 @@ export const pads = [
   [-12, 10],
   [12, 10],
 ];
+const cityPads = [
+  [0, -12.5],
+  [-12, 12.3],
+  [12, 12.3],
+];
+export const padsFor = (map?: string) => (map === "天际都市" ? cityPads : pads);
 export const dashCooldown = 120;
 export const dashTicks = 7;
 export function move(p: any, u: any, dt: number) {
@@ -184,7 +217,8 @@ export function move(p: any, u: any, dt: number) {
           Math.abs(p.z - Math.cos(a) * 1.25 - b.z) < b.d / 2 + 0.3,
       );
     p.v =
-      p.y === 0 && pads.some(([x, z]) => Math.hypot(p.x - x, p.z - z) < 1.45)
+      p.y === 0 &&
+      padsFor(p.map).some(([x, z]) => Math.hypot(p.x - x, p.z - z) < 1.45)
         ? 13.3
         : vault
           ? 8.6

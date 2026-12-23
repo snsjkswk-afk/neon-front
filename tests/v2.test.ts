@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { move, layout, pads } from "../shared/world.ts";
+import { move, layout, pads, padsFor, zones, trace } from "../shared/world.ts";
 import { begin, step } from "../server/match.ts";
 import { settle, fresh, level } from "../client/src/career.ts";
 function game(mode, map = "日落", ai = false) {
@@ -107,6 +107,41 @@ for (const map of ["日落", "天际都市", "极地基地"])
     );
     assert.ok(r.ps.some((p) => p.x > -15 && p.x < 15));
   });
+
+test("city stairs reach both galleries, polar side doors and harbour underpass are traversable", () => {
+  function walk(map, x, z, a, ticks) {
+    const p = game("TDM", map).ps[0];
+    Object.assign(p, { x, z, y: 0, v: 0, ground: true });
+    for (let i = 0; i < ticks; i++) move(p, { ...p.u, f: 1, a }, 1 / 30);
+    return p;
+  }
+  for (const side of [-1, 1]) {
+    for (const z of [-7.3, 7.3]) {
+      const p = walk("天际都市", side * 18.5, z, (-side * Math.PI) / 2, 93);
+      assert.ok(Math.abs(p.x) < 2 && p.y === 3.2);
+    }
+    assert.ok(walk("极地基地", side * 14, 9, 0, 90).z < -7);
+  }
+  assert.ok(walk("日落", -23, 15, Math.PI / 2, 110).y < -2.9);
+  assert.equal(walk("天际都市", -23, 15, Math.PI / 2, 25).y, 0);
+});
+
+test("objectives, launch pads and ground escort path are clear", () => {
+  for (const map of ["日落", "天际都市", "极地基地"]) {
+    for (const [x, z] of [...padsFor(map), ...zones]) {
+      assert.ok(
+        !layout(map).some(
+          (b) =>
+            b.y + b.h / 2 > 0 &&
+            b.y - b.h / 2 < 1.82 &&
+            Math.abs(x - b.x) < b.w / 2 + 0.34 &&
+            Math.abs(z - b.z) < b.d / 2 + 0.34,
+        ),
+      );
+    }
+    assert.ok(trace({ map, x: -26, z: 0, y: 0 }, [1, 0, 0], []).dist >= 52);
+  }
+});
 
 test("training targets fit all arena layouts", () => {
   for (const map of ["日落", "天际都市", "极地基地"]) {

@@ -1,7 +1,8 @@
 import * as T from "three";
 import { Reflector } from "three/addons/objects/Reflector.js";
-import { pads, layout, zones, hotspot } from "../../shared/world.ts";
+import { pads, padsFor, layout, zones, hotspot } from "../../shared/world.ts";
 import { box, group, bake } from "./models";
+import { structure, scenery, deck } from "./structures";
 export function sign(
   parent,
   text,
@@ -258,7 +259,10 @@ export function harbor(scene) {
       }
     }
     bake(vehicle);
-    for (let { x, y, z, w, h, d, k } of layout(name)) {
+    scenery(map, city, ice);
+    for (const b of layout(name)) {
+      if (structure(map, b, city, ice, sign)) continue;
+      const { x, y, z, w, h, d, k } = b;
       if (k === "glass") {
         const pane = new T.Mesh(
           new T.BoxGeometry(w, h, d),
@@ -294,39 +298,7 @@ export function harbor(scene) {
       if (city)
         c = k === "slab" ? 0x343157 : k === "cargo" ? 0x633f97 : 0x34395b;
       box(map, c, x, y, z, w, h, d);
-      if (k === "cargo" && (city || ice)) {
-        box(
-          map,
-          city ? 0x191733 : 0x224966,
-          x,
-          1.59,
-          z,
-          w + 0.03,
-          0.88,
-          d + 0.03,
-        );
-        box(
-          map,
-          city ? 0xff65d7 : 0xffaa43,
-          x,
-          1.1,
-          z,
-          w + 0.06,
-          0.09,
-          d + 0.06,
-          true,
-        );
-        sign(
-          map,
-          city ? "NOVA / STORE" : "LAB 07",
-          x,
-          1.55,
-          z + d / 2 + 0.04,
-          Math.min(3, w),
-          0.7,
-        );
-        continue;
-      }
+      // Harbour freight retains corrugated siding.
       const light = x > 0 ? amber : mint;
       if (["rim", "wall", "bridge", "step", "roof", "tunnel"].includes(k))
         box(
@@ -394,15 +366,19 @@ export function harbor(scene) {
         for (let i = -3; i <= 3; i++)
           box(map, navy, x + i, y, z, 0.1, h, d + 0.12);
     }
-    for (let x = -32; x <= 32; x += 2)
-      for (let z = -22; z <= 22; z += 2) {
-        if (z >= 12 && z <= 18) continue;
-        box(map, mid, x, 0.005, z, 0.025, 0.01, 2);
-        box(map, mid, x, 0.005, z, 2, 0.01, 0.025);
-      }
+    deck(map, layout(name), city, ice);
     for (let s of [-1, 1]) {
       for (let i = -31; i < 32; i += 2)
-        box(map, 0xffc66b, i, 0.022, s * 5.6, 1.32, 0.01, 0.09);
+        box(
+          map,
+          ice ? 0x527287 : city ? 0x78b7e1 : 0xffc66b,
+          i,
+          0.022,
+          s * (ice ? 1.9 : 5.6),
+          ice ? 0.67 : 1.32,
+          0.01,
+          0.09,
+        );
       sign(
         map,
         s < 0 ? "01  //  AZURE" : "02  //  EMBER",
@@ -432,8 +408,10 @@ export function harbor(scene) {
     bake(map);
     return { map, vehicle };
   }
+  const launchers = [];
   for (const [x, z] of pads) {
     const pad = group(map, x, 0.036, z);
+    launchers.push(pad);
     for (const r of [1.1, 1.35]) {
       const rim = new T.Mesh(
         new T.RingGeometry(r - 0.072, r, 32),
@@ -518,6 +496,9 @@ export function harbor(scene) {
     const ice = name === "极地基地",
       city = name === "天际都市";
     const id = ice || city ? name : "港湾";
+    padsFor(name).forEach(([x, z], i) =>
+      launchers[i].position.set(x, 0.036, z),
+    );
     if (!districts.has(id)) districts.set(id, build(name));
     for (const [k, d] of districts) d.map.visible = k === id && !home;
     const v = districts.get(id).vehicle;
