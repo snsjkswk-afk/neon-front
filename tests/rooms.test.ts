@@ -34,12 +34,27 @@ test(
       [0, 1],
     );
     assert.equal(c.room.ps.length, 1);
+    const firstDrop = once(a, "room");
     b.close();
-    await wait(80);
+    await firstDrop;
+    const resumed = once(a, "room");
     let d = await enter({ resume: b.token, code: b.code });
+    await resumed;
     assert.equal(d.uid, b.uid);
+    const ready = once(a, "room");
     d.emit("cmd", "ready");
-    await wait(80);
+    assert.ok((await ready)[0].ps.find((q) => q.id === d.uid).ready);
+    const offline = once(a, "room");
+    d.close();
+    assert.ok((await offline)[0].ps.find((q) => q.id === d.uid).off);
+    const denied = Promise.race([
+      once(a, "msg").then(([message]) => message),
+      once(a, "frame").then(() => "started"),
+    ]);
+    a.emit("cmd", "start");
+    assert.equal(await denied, "好友已离线，请等待重连或邀请其他好友");
+    d = await enter({ resume: b.token, code: b.code });
+    assert.equal(d.uid, b.uid);
     a.emit("cmd", "start");
     await once(d, "frame");
     await wait(3050);

@@ -242,9 +242,15 @@ io.on("connection", (s) => {
     }
     if (p.id === r.host && r.phase !== "play") {
       if (k === "start") {
-        if (r.phase === "lobby" && humans(r).some((q) => q !== p && !q.ready))
+        const players = humans(r);
+        if (!r.ai && !players.some((q) => q !== p && !q.off))
+          return error(
+            players.length > 1
+              ? "好友已离线，请等待重连或邀请其他好友"
+              : "请邀请至少一位好友",
+          );
+        if (r.phase === "lobby" && players.some((q) => q !== p && !q.ready))
           return error("请等待其他玩家准备");
-        if (!r.ai && humans(r).length < 2) return error("请邀请至少一位好友");
         return begin(r);
       }
       if (k === "back") {
