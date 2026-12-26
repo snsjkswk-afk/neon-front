@@ -84,6 +84,40 @@ function arena() {
   r.ticks = 5;
   return r;
 }
+for (const [kit, gap] of [[0, 5], [2, 38], [3, 21]]) {
+  test(`kit ${kit} retains its firing interval across weapon swaps`, () => {
+    for (const alternate of [null, 1, 2]) {
+      const r = arena(), p = r.ps[0];
+      p.kit = kit;
+      spawn(r, p);
+      const shots = [];
+      for (let i = 0; i < 60 && shots.length < 2; i++) {
+        p.u.slot = alternate && i === shots[0] + 1 ? alternate : 0;
+        p.u.fire = p.u.slot === 0;
+        const ammo = p.ammo[0];
+        step(r);
+        if (p.ammo[0] < ammo) shots.push(i);
+      }
+      assert.equal(shots[1] - shots[0], gap, `alternate slot ${alternate}`);
+    }
+  });
+}
+
+test("a shotgun cooldown permits sidearm fire and resets on respawn", () => {
+  const r = arena(), p = r.ps[0];
+  p.kit = 3;
+  spawn(r, p);
+  p.u.fire = true;
+  step(r);
+  p.u.slot = 1;
+  for (let i = 0; i < 7; i++) step(r);
+  assert.equal(p.ammo[1], 14);
+  spawn(r, p);
+  p.u.fire = true;
+  step(r);
+  assert.equal(p.ammo[0], 8);
+});
+
 test("a jump released before the tick is consumed once and expires on timeout", () => {
   const r = arena();
   const [fresh, stale] = r.ps;

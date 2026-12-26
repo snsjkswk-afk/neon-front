@@ -3,7 +3,7 @@ import express from "express";
 import { createServer } from "node:http";
 import { Server } from "socket.io";
 import { randomUUID, randomInt } from "node:crypto";
-import { begin, step, spawn, fill, empty, sendState } from "./match.ts";
+import { begin, step, spawn, fill, empty, sendState, removePlayer } from "./match.ts";
 import { clamp } from "../shared/world.ts";
 const app = express(),
   http = createServer(app),
@@ -85,7 +85,7 @@ function make(opt: any) {
   return r;
 }
 function remove(r, p) {
-  r.ps = r.ps.filter((q) => q !== p);
+  removePlayer(r, p);
   const h = humans(r);
   if (!h.length) {
     rooms.delete(r.code);
@@ -190,7 +190,7 @@ io.on("connection", (s) => {
       a.ps.push(b);
       if (a.phase !== "lobby") {
         const bot = a.ps.find((q) => q.bot && q.team === team);
-        if (bot) a.ps.splice(a.ps.indexOf(bot), 1);
+        if (bot) removePlayer(a, bot);
         spawn(a, b, true);
       }
     }

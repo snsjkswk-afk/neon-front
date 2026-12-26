@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { move, layout, pads, padsFor, zones, trace } from "../shared/world.ts";
-import { begin, step } from "../server/match.ts";
+import { begin, fill, removePlayer, spawn, step } from "../server/match.ts";
 import { settle, fresh, level } from "../client/src/career.ts";
 function game(mode, map = "日落", ai = false) {
   const r = {
@@ -54,6 +54,55 @@ test("core follows holder and resets on elimination", () => {
   step(r);
   assert.equal(r.object.holder, null);
 });
+test("same-tick backfill cannot transfer the core to the opposing team", () => {
+  const r = game("CORE");
+  r.ai = true;
+  fill(r);
+  const opponent = r.ps[1];
+  const carrier = r.ps.find((p) => p.bot && p.team === 0);
+  carrier.x = carrier.z = 0;
+  r.ticks = 27;
+  step(r);
+  assert.equal(r.object.holder, carrier.id);
+
+  const joiner = { id: "late", team: 0, kit: 0 };
+  r.ps.push(joiner);
+  removePlayer(r, carrier);
+  spawn(r, joiner, true);
+  assert.deepEqual(r.object, { x: 0, z: 0, holder: null, team: -1 });
+  removePlayer(r, opponent);
+  fill(r);
+  const replacement = r.ps.find((p) => p.seed === carrier.seed);
+  assert.equal(replacement.team, 1);
+  assert.notEqual(replacement.id, carrier.id);
+  step(r);
+  assert.equal(r.object.holder, null);
+  assert.deepEqual(r.scores, [0, 0]);
+
+  joiner.x = joiner.z = 0;
+  step(r);
+  assert.equal(r.object.holder, joiner.id);
+  removePlayer(r, replacement);
+  assert.equal(r.object.holder, joiner.id);
+  removePlayer(r, joiner);
+  assert.equal(r.object.holder, null);
+});
+
+test("bot IDs stay unique across repeated substitutions and rematches", () => {
+  const r = game("TDM", undefined, true);
+  const seen = new Set(r.ps.map((p) => p.id));
+  for (let i = 0; i < 32; i++) {
+    if (i === 16) begin(r);
+    const bot = r.ps.find((p) => p.bot);
+    removePlayer(r, bot);
+    fill(r);
+    const next = r.ps.find((p) => p.seed === bot.seed);
+    assert.equal(seen.has(next.id), false);
+    seen.add(next.id);
+    assert.equal(r.ps.length, 16);
+  }
+});
+
 test("every isolated bot can collect the unclaimed core from its spawn", () => {
   for (const map of ["日落", "天际都市", "极地基地"]) {
     for (let seed = 1; seed <= 15; seed++) {

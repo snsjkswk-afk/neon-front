@@ -73,6 +73,7 @@ export function spawn(r, p, reset = false, opening = false) {
     shield: 0,
     charge: 0,
     cool: 0,
+    nextShot: [0, 0],
     reload: 0,
     slot: 0,
     ammo: [gear[p.kit][3], 15, 1],
@@ -92,6 +93,24 @@ export function spawn(r, p, reset = false, opening = false) {
     });
 }
 import { think } from "./bots.ts";
+
+// Seeds can be reused for appearance and movement. Network IDs must outlive slots.
+let botSerial = 0;
+
+function resetCore(o) {
+  o.holder = null;
+  o.team = -1;
+  o.x = o.z = 0;
+}
+
+export function removePlayer(r, p) {
+  const index = r.ps.indexOf(p);
+  if (index < 0) return;
+  r.ps.splice(index, 1);
+  if (r.prev) delete r.prev[p.id];
+  if (r.phase === "play" && r.object?.holder === p.id) resetCore(r.object);
+}
+
 export function fill(r) {
   if (!r.ai) return;
   for (let team of [0, 1])
@@ -105,7 +124,7 @@ export function fill(r) {
         team,
         seed,
         bot: true,
-        id: "ai" + seed,
+        id: "ai" + ++botSerial,
         skin: seed % 3,
         kit: seed % 4,
         name: [
@@ -202,7 +221,7 @@ export function sendState(r, s = null) {
     rate: r.rate,
   });
 }
-function pulse(r, p, id) {
+function pulse(r, p, id, shots) {
   const g = gear[id];
   p.cool = Math.ceil(g[4] * 30);
   p.ammo[p.slot]--;
@@ -211,55 +230,88 @@ function pulse(r, p, id) {
     r.emit("fx", p.id, id, []);
     return;
   }
+  // Switching can shorten the shared delay, never this weapon's own interval.
+  p.nextShot[p.slot] = r.ticks + p.cool;
   p.safe = 0;
-  const rays = [];
+  shots.push({ p, id, rays: [] });
+}
+
+// Trace every shot against the same post-movement state, including shields.
+function traceShot(r, { p, id, rays }, hits) {
   for (let i = 0; i < (id === 3 ? 8 : 1); i++) {
     const dir = forward(
       p.a + (i ? Math.sin(i * 2.7) * 0.075 : 0),
       p.b + (i ? Math.cos(i * 2.7) * 0.075 : 0),
     );
     const { hit: q, dist } = trace(p, dir, r.ps);
-    let valid =
+    const valid =
       q && !q.safe && !q.shield && (q.team !== p.team || r.mode === "FFA");
     rays.push([
       p.x + dir[0] * dist,
       eye(p) + dir[1] * dist,
       p.z + dir[2] * dist,
       valid ? q.id : null,
-      valid ? Math.min(q.hp, g[5]) : 0,
+      0,
     ]);
     if (!valid) continue;
-    p.damage += Math.min(q.hp, g[5]);
-    q.hp = Math.max(0, q.hp - g[5]);
-    q.recoverAt = r.ticks + 120;
-    q.helpers[p.id] = r.ticks;
-    if (!q.hp) {
-      q.dead = 90;
-      q.deaths++;
-      p.kills++;
-      p.streak++;
-      p.best = Math.max(p.best, p.streak);
-      p.score += 100;
-      if (["TDM", "TIME", "TRAIN", "FUN"].includes(r.mode)) r.scores[p.team]++;
-      for (let a of r.ps)
-        if (a !== p && q.helpers[a.id] >= r.ticks - 180) {
-          a.assists++;
-          a.score += 40;
-        }
-      r.emit("kill", p.id, q.id, p.streak);
-      if (r.mode === "TDM" && r.scores[p.team] >= r.goal) break;
+    if (!hits.has(q)) hits.set(q, new Map());
+    const attackers = hits.get(q);
+    if (!attackers.has(p)) attackers.set(p, { p, damage: 0, rays: [] });
+    const hit = attackers.get(p);
+    hit.damage += gear[id][5];
+    hit.rays.push(rays.at(-1));
+  }
+}
+
+function resolveDamage(r, q, attackers) {
+  // Combine shotgun pellets and rotate equal contributors independently of join order.
+  const hits = [...attackers.values()].sort(
+    (a, b) => b.damage - a.damage || a.p.id.localeCompare(b.p.id),
+  );
+  let tied = 1;
+  while (tied < hits.length && hits[tied].damage === hits[0].damage) tied++;
+  const first = r.ticks % tied;
+  [hits[0], hits[first]] = [hits[first], hits[0]];
+  const total = hits.reduce((sum, h) => sum + h.damage, 0);
+  const loss = Math.min(q.hp, total);
+  q.hp -= loss;
+  q.recoverAt = r.ticks + 120;
+  // Round cumulative shares so the HUD and damage stats sum to exactly the HP lost.
+  let raw = 0,
+    credited = 0;
+  for (const hit of hits) {
+    q.helpers[hit.p.id] = r.ticks;
+    for (const ray of hit.rays) {
+      raw += hit.damage / hit.rays.length;
+      const next = Math.ceil((raw * loss) / total);
+      ray[4] = next - credited;
+      hit.p.damage += ray[4];
+      credited = next;
     }
   }
-  r.emit("fx", p.id, id, rays);
+  if (q.hp) return;
+  const p = hits[0].p;
+  q.dead = 90;
+  q.deaths++;
+  p.kills++;
+  p.streak++;
+  p.best = Math.max(p.best, p.streak);
+  p.score += 100;
+  if (["TDM", "TIME", "TRAIN", "FUN"].includes(r.mode)) r.scores[p.team]++;
+  for (const a of r.ps)
+    if (a !== p && q.helpers[a.id] >= r.ticks - 180) {
+      a.assists++;
+      a.score += 40;
+    }
+  r.emit("kill", p.id, q.id, p.streak);
 }
-function player(r, p) {
+function player(r, p, shots) {
   if (p.off) return;
   if (p.dead) {
     if (!--p.dead) spawn(r, p);
     return;
   }
-  if (p.bot) think(r, p);
-  else if (Date.now() - p.last > 450) {
+  if (!p.bot && Date.now() - p.last > 450) {
     p.u = { ...empty(), a: p.a, b: p.b, slot: p.slot };
     p.jumpQueued = false;
   }
@@ -273,8 +325,6 @@ function player(r, p) {
     p.dashAngle = u.a + (u.f || u.r ? Math.atan2(u.r, u.f) : 0);
   }
   p.dashQueued = false;
-  if (p.hp < 100 && r.ticks >= p.recoverAt && (r.ticks - p.recoverAt) % 3 === 0)
-    p.hp = Math.min(100, p.hp + 2);
   move(p, u, 1 / 30);
   for (let k of ["safe", "shield", "cool"]) if (p[k]) p[k]--;
   if (p.slot !== u.slot) {
@@ -294,10 +344,11 @@ function player(r, p) {
     p.reload = 42;
     return;
   }
+  if (id !== 5 && r.ticks < p.nextShot[p.slot]) return;
   if (u.fire && !p.cool && p.ammo[p.slot]) {
     if (id === 2 && ++p.charge < 10) return;
     p.charge = 0;
-    pulse(r, p, id);
+    pulse(r, p, id, shots);
     if (id === 5) {
       p.resetShield = r.ticks + 210;
       p.cool = 10;
@@ -352,9 +403,7 @@ function objective(r) {
   if (r.mode === "CORE") {
     let holder = live.find((p) => p.id === o.holder);
     if (!holder && o.holder) {
-      o.holder = null;
-      o.team = -1;
-      o.x = o.z = 0;
+      resetCore(o);
       return;
     }
     if (!holder)
@@ -400,8 +449,8 @@ function winner(r) {
   if (r.mode === "FFA") {
     let [a, b] = [...r.ps].sort((a, b) => b.kills - a.kills);
     if (
-      a.kills >= r.goal ||
-      (r.ticks >= r.duration * 30 && a.kills > (b?.kills ?? -1))
+      a.kills > (b?.kills ?? -1) &&
+      (a.kills >= r.goal || r.ticks >= r.duration * 30)
     )
       return a.id;
   } else {
@@ -414,13 +463,20 @@ function winner(r) {
 export function step(r) {
   r.ticks++;
   if (r.ticks >= 0) {
+    const shots = [];
+    for (const p of r.ps) if (p.bot && !p.off && !p.dead) think(r, p);
+    for (const p of r.ps) player(r, p, shots);
+    if (shots.length) {
+      const hits = new Map();
+      for (const shot of shots) traceShot(r, shot, hits);
+      for (const [q, attackers] of hits) resolveDamage(r, q, attackers);
+      for (const { p, id, rays } of shots) r.emit("fx", p.id, id, rays);
+    }
+    // A hit on the first recovery tick restarts the delay before any healing.
     for (const p of r.ps) {
-      player(r, p);
-      if (
-        (r.mode === "TDM" || r.mode === "FFA") &&
-        (r.mode === "TDM" ? r.scores[p.team] : p.kills) >= r.goal
-      )
-        break;
+      if (p.off || p.dead || p.hp >= 100) continue;
+      const elapsed = r.ticks - p.recoverAt;
+      if (elapsed >= 0 && elapsed % 3 === 0) p.hp = Math.min(100, p.hp + 2);
     }
     if (r.mode === "ZONE" || r.mode === "HOT") capture(r);
     if (r.object) objective(r);
