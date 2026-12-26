@@ -1152,6 +1152,7 @@ document.onkeydown = (e) => {
   if (!playable()) return;
   if (k === "Tab") {
     e.preventDefault();
+    $("boardHint").textContent = "松开 " + physical("Tab").replace(/^(Digit|Key)/, "") + " 返回";
     stats = true;
     hud();
   }
@@ -1284,6 +1285,7 @@ function hud() {
           .join("　")
       : "") +
     "</small>";
+  const timer = (ticks) => (Math.ceil(ticks / 3) / 10).toFixed(1) + " 秒";
   $("health").innerHTML =
     '<span class="' +
     team(me) +
@@ -1293,7 +1295,7 @@ function hud() {
     me.hp +
     "</b>　" +
     (me.shield
-      ? "护盾 " + (me.shield / 30).toFixed(1)
+      ? "护盾 " + timer(me.shield)
       : me.safe
         ? "保护中"
         : me.hp > 0 && me.hp < 100
@@ -1317,26 +1319,23 @@ function hud() {
     "</small>";
   const id = [me.kit, 4, 5][me.slot],
     g = gear[id];
+  const keys = [1, 2, 3].map((i) => physical("Digit" + i).replace(/^(Digit|Key)/, ""));
+  const selected = me.slot === 2;
+  const state = me.shield ? "active" : me.shieldWait ? "cooling" : "ready";
+  const hint = me.shield
+    ? "生效中 " + timer(me.shield)
+    : me.shieldWait
+      ? "冷却 " + timer(me.shieldWait)
+      : selected ? "已选中 · 左键激活" : "就绪 · 选中后左键激活";
+  const energy = me.reload ? "充能" : me.charge ? me.charge * 10 + "%" : me.energy;
   $("ammo").innerHTML =
-    g[6] +
-    "　" +
-    g[0] +
-    "　<b>" +
-    (me.reload ? "充能" : me.charge ? me.charge * 10 + "%" : me.energy) +
-    "</b> / " +
-    g[3] +
-    "<br>" +
-    ["主装备", "闪光", "护盾"]
-      .map(
-        (n, i) =>
-          physical("Digit" + (i + 1))
-            .replace("Digit", "")
-            .replace("Key", "") +
-          " " +
-          n,
-      )
-      .join("　") +
-    (me.shieldWait ? " " + (me.shieldWait / 30).toFixed(1) + "s" : "");
+    (selected
+      ? (me.shieldWait ? `按 ${keys[0]} 切回主装备<br>` : "")
+      : `${g[6]}　${g[0]}　<b>${energy}</b> / ${g[3]}<br>`) +
+    ["主装备", "闪光", "护盾"].map((name, i) =>
+      `<span class="${i === me.slot ? "equipped" : ""}">${keys[i]} ${name}</span>`
+    ).join("　") +
+    (me.dead ? "" : `<div id="shieldStatus" class="${state}"><kbd>${keys[2]}</kbd>护盾　${hint}</div>`);
   show("recap", !!me.dead && !!defeatedBy);
   $("recap").textContent =
     "被 " + defeatedBy + " 淘汰　·　本局伤害 " + me.damage;
@@ -1357,8 +1356,7 @@ function hud() {
     (zoom ? 0.76 : me.flash ? 1.3 : u.run ? 1.18 : 1) +
     ")";
   show("board", stats);
-  if (stats)
-    $("board").innerHTML = '<section class="wide">' + table() + "</section>";
+  if (stats) $("standings").innerHTML = table();
   let ctx = $("radar").getContext("2d");
   ctx.clearRect(0, 0, 204, 144);
   ctx.save();

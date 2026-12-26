@@ -85,7 +85,12 @@
       <div id="log"></div>
       <input id="chat" maxlength="70" placeholder="输入消息，回车发送" hidden />
     </div>
-    <div id="board" hidden></div>
+    <div id="board" hidden>
+      <section class="wide">
+        <div class="boardTitle">实时排行 <span id="boardHint"></span></div>
+        <div id="standings"></div>
+      </section>
+    </div>
     <div id="overlay" hidden></div>
     <div id="network" hidden>连接中断 · 正在尝试恢复</div>
     <div id="toast" hidden></div>
