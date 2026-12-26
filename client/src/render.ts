@@ -48,7 +48,7 @@ const scene = new T.Scene(),
   cam = new T.PerspectiveCamera(70, 1, 0.045, 300);
 cam.rotation.order = "YXZ";
 const stage = harbor(scene);
-const key = new T.DirectionalLight(0xbdefff, 2.1);
+const key = new T.DirectionalLight(0xcceaff, 1.45);
 key.position.set(-3, 12, 6);
 scene.add(key);
 let composer,
@@ -98,15 +98,15 @@ const heroes = [0, 1, 2].map((i) => {
 const viewModel = new T.Group();
 const overlay = new T.Scene(),
   lens = new T.PerspectiveCamera(71, 1, 0.015, 5);
-const rim = new T.DirectionalLight(0xcdecff, 3.4);
+const rim = new T.DirectionalLight(0xcceaff, 2.8);
 rim.position.set(-3, 5, 2);
-const fillLight = new T.DirectionalLight(0xffbd87, 2);
+const fillLight = new T.DirectionalLight(0xffaa66, 2.35);
 fillLight.position.set(2, 1, -3);
 overlay.add(
   viewModel,
   rim,
   fillLight,
-  new T.HemisphereLight(0xf2faff, 0x96a0c4, 2),
+  new T.HemisphereLight(0xf2faff, 0x96a0c4, 1.66),
 );
 const hand = gear.map((_, i) => {
   const g = device(i, true);
@@ -115,6 +115,22 @@ const hand = gear.map((_, i) => {
   return g;
 });
 scene.add(cam);
+// Soft contact under all feet in a single transparent draw, without shadow maps.
+const contact = new T.InstancedMesh(
+  new T.PlaneGeometry(1.23, 0.83).rotateX(-Math.PI / 2),
+  new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    vertexShader:
+      "varying vec2 v;void main(){v=uv*2.-1.; gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}",
+    fragmentShader:
+      "varying vec2 v;void main(){gl_FragColor=vec4(.018,.031,.07,.62*pow(max(0.,1.-dot(v,v)),2.));}",
+  }),
+  16,
+);
+contact.frustumCulled = false;
+scene.add(contact);
+const shadowMatrix = new T.Matrix4();
 const silhouettes = [distant(0), distant(1)],
   actors = new Map(),
   cache = new Map(),
@@ -290,6 +306,7 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
     }
   for (let [i, h] of heroes.entries()) h.rig.visible = home && i === opts.skin;
   for (let m of hand) m.visible = false;
+  contact.count = 0;
   if (home) {
     const h = heroes[opts.skin];
     if (h.selected !== opts.kit) {
@@ -297,14 +314,14 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
       h.mount.add(devices[opts.kit].clone());
       h.selected = opts.kit;
     }
-    h.rig.position.set(cam.aspect * 0.36, 9, 0);
-    h.rig.scale.setScalar(0.89);
-    h.rig.rotation.y = 2.58 + mouse.x * 0.09;
+    h.rig.position.set(cam.aspect * 0.36, 9.025, 0);
+    h.rig.scale.setScalar(0.83);
+    h.rig.rotation.y = 2.83 + mouse.x * 0.09;
     h.body.position.y = 0.009 * Math.sin(t * 2);
     h.head.rotation.y = 0.21 + Math.sin(t * 0.6) * 0.06;
     cam.position.set(
       0.05 * Math.sin(t * 0.3) + mouse.x * 0.055,
-      10.09 + mouse.y * 0.045,
+      9.93 + mouse.y * 0.045,
       2.96,
     );
     cam.rotation.set(-0.014, 0, 0, "YXZ");
@@ -338,6 +355,15 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
         g.visible = false;
         continue;
       }
+      if (p.ground && !p.dead)
+        contact.setMatrixAt(
+          contact.count++,
+          shadowMatrix.makeTranslation(
+            g.position.x,
+            g.position.y + 0.017,
+            g.position.z,
+          ),
+        );
       g.rotation.y = -p.a;
       g.scale.y = T.MathUtils.damp(
         g.scale.y,
@@ -456,8 +482,8 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
     const breath = opts.bob ? 0.004 * Math.sin(t * 2.9 * rhythm) : 0;
     const sprint = u.run && moving && !zoom && !u.fire ? 0.095 * rhythm : 0;
     m.position.set(
-      (0.278 + sway) * (1 - aim) - inspect * 0.22,
-      -0.184 +
+      (0.259 + sway) * (1 - aim) - inspect * 0.22,
+      -0.193 +
         breath -
         sprint +
         inspect * 0.124 +
@@ -466,12 +492,12 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
         swap +
         sway * (1 - aim) -
         (rushing ? 0.05 : 0),
-      -0.635 - inspect * 0.16 - aim * 0.08 + (me.flash || 0) * 0.42,
+      -0.671 - inspect * 0.16 - aim * 0.08 + (me.flash || 0) * 0.42,
     );
     m.scale.setScalar(0.82 + 0.003 * (me.charge || 0));
     m.rotation.set(
       (me.flash || 0) - drop * 0.44 + 0.067 * (1 - aim),
-      0.24 * (1 - aim) +
+      0.275 * (1 - aim) +
         drop * [0.41, -0.23, 0.27, 0.62, 0.32, -0.51][id] +
         inspect * [1.04, 1.18, 0.94, 1.24, 1.14, 0.73][id],
       sprint * 3 +
@@ -553,6 +579,8 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
       label.lastChild.style.width = p.hp + "%";
     }
   }
+  contact.visible = contact.count > 0;
+  contact.instanceMatrix.needsUpdate = contact.visible;
   if (quality >= 2) composer.render();
   else renderer.render(scene, cam);
   if (!home && !me.dead) {

@@ -22,7 +22,7 @@ const weave = texture(128, 128, (c) => {
 });
 const textile = new T.MeshStandardMaterial({ map: weave, roughness: 0.72 });
 const metal = new T.MeshStandardMaterial({
-  color: 0x54687e,
+  color: 0x45566e,
   metalness: 0.48,
   roughness: 0.32,
 });
@@ -92,7 +92,7 @@ function glove(parent, x, y, z, side) {
     const from = new T.Vector3(...a),
       to = new T.Vector3(...b),
       dir = to.clone().sub(from);
-    const geo = new T.CapsuleGeometry(r, dir.length(), 4, 10);
+    const geo = new T.CapsuleGeometry(r, dir.length(), 2, 8);
     geo.applyQuaternion(
       new T.Quaternion().setFromUnitVectors(
         new T.Vector3(0, 1, 0),
@@ -118,9 +118,18 @@ function glove(parent, x, y, z, side) {
     ring.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), axis);
   }
   pad(textile, [0, -0.04, 0], [s * 0.018, -0.095, 0.048], 0.073);
-  pad(textile, [s * 0.02, -0.1, 0.05], [s * 0.22, -0.42, 0.42], 0.085);
+  pad(textile, [s * 0.02, -0.1, 0.05], [s * 0.26, -0.81, 0.57], 0.085);
   pad(metal, [s * 0.045, -0.136, 0.097], [s * 0.14, -0.305, 0.29], 0.096);
   pad(textile, [s * 0.062, -0.135, 0.117], [s * 0.14, -0.25, 0.263], 0.09);
+  for (let i = 0; i < 3; i++) {
+    const p = 0.054 + i * 0.027;
+    pad(
+      metal,
+      [s * p, -0.15 - i * 0.049, 0.164 + i * 0.053],
+      [s * (p + 0.008), -0.159 - i * 0.049, 0.179 + i * 0.053],
+      0.092,
+    );
+  }
   pad(metal, [-s * 0.008, -0.06, 0.039], [-s * 0.04, 0.022, 0.09], 0.032);
   for (let j = 0; j < 4; j++) {
     const b = 0.064 - j * 0.041;
@@ -167,6 +176,17 @@ function finish(id) {
         c.fillStyle = "#465369";
         c.fillRect(215, 0, 3, 384);
         c.fillRect(798, 0, 5, 384);
+        c.fillStyle = "#ef8621";
+        c.fillRect(737, 0, 52, 384);
+        for (let i = 0; i < 7; i++) {
+          c.fillStyle = i === 0 ? "#f29433" : "#e5eaf1";
+          c.fillRect(832 + i * 20, 28, 10, 63);
+        }
+        c.fillStyle = "#151d2b";
+        c.fillRect(237, 305, 187, 47);
+        c.fillStyle = "#ddeafa";
+        for (let i = 0; i < 25; i++)
+          c.fillRect(244 + i * 7, 311, 1 + ((i * 7) % 5), 33);
         for (let i = 0; i < 6; i++) {
           c.fillStyle = "#1b2938";
           c.fillRect(293 + i * 43, 34, 28, 38);
@@ -218,7 +238,7 @@ export function dress(o, id, w, end, len, close) {
   const panel = new T.Shape(path.map(([z, y]) => new T.Vector2(z, y)));
   const geometry = new T.ExtrudeGeometry(panel, {
     depth: 0.021,
-    bevelSegments: close ? 3 : 1,
+    bevelSegments: close ? 2 : 1,
     bevelThickness: 0.005,
     bevelSize: 0.006,
   });
@@ -248,7 +268,10 @@ export function dress(o, id, w, end, len, close) {
     c.fillStyle = "#" + tint.getHexString();
     c.fillRect(0, 0, 512, 9);
     c.font = "italic 900 58px Arial";
-    c.fillText("NF  / " + name, 14, 71);
+    c.fillText(name, 18, 71, 330);
+    c.fillStyle = "#ff9845";
+    c.font = "italic 900 43px Arial";
+    c.fillText("0" + (id + 1), 415, 67);
     c.font = "bold 23px monospace";
     c.fillStyle = "#eefbff";
     c.fillText("NEON LABS   //   0" + (id + 1) + "   ·   MK II", 17, 107);
@@ -288,7 +311,7 @@ export function dress(o, id, w, end, len, close) {
   rotor.rotation.y = -Math.PI / 2;
   const core = mesh(
     o,
-    new T.SphereGeometry(0.023, 16, 10),
+    new T.SphereGeometry(0.023, 10, 6),
     light,
     side,
     0.011,

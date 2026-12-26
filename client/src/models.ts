@@ -3,10 +3,42 @@ import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { gear } from "../../shared/world.ts";
+import armor from "./armor.json";
+
+// Normalized Blender meshes, converted to Y up and -Z forward at export.
+const profiles = new Map(
+  Object.entries(armor).map(([name, { v, i }]) => {
+    const g = new T.BufferGeometry();
+    g.setAttribute("position", new T.Float32BufferAttribute(v, 3));
+    g.setAttribute(
+      "uv",
+      new T.Float32BufferAttribute(new Float32Array((v.length / 3) * 2), 2),
+    );
+    g.setIndex(i);
+    g.computeVertexNormals();
+    return [name, g] as const;
+  }),
+);
+function forged(
+  profile: keyof typeof armor,
+  parent,
+  color,
+  x,
+  y,
+  z,
+  w,
+  h,
+  d,
+  lit = false,
+) {
+  const part = box(parent, color, x, y, z, w, h, d, lit);
+  part.geometry = profiles.get(profile)!;
+  return part;
+}
 const cube = new T.BoxGeometry(),
   flat = new T.MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.58,
+    roughness: 0.49,
     metalness: 0.19,
     flatShading: true,
   }),
@@ -78,10 +110,21 @@ export function device(id, close = false) {
     end = len * 0.38,
     w = [0.083, 0.071, 0.065, 0.108, 0.06, 0.07][id];
   const b = (color, x, y, z, width, h, d, on = false) =>
-    box(o, color, x, y, z, width, h, d, on, close ? 0.009 : 0);
+    box(
+      o,
+      color,
+      x,
+      y,
+      z,
+      width,
+      h,
+      d,
+      on,
+      close && Math.min(width, h, d) > 0.032 ? 0.007 : 0,
+    );
   function ring(z, r, t, color, on = false, y = 0) {
     const m = new T.Mesh(
-      new T.TorusGeometry(r, t, close ? 8 : 4, close ? 24 : 10),
+      new T.TorusGeometry(r, t, close ? 5 : 3, close ? 18 : 8),
       on
         ? new T.MeshBasicMaterial({ color })
         : new T.MeshStandardMaterial({ color }),
@@ -179,10 +222,112 @@ export function device(id, close = false) {
       ).rotation.z = a;
     }
   }
+  if (close) {
+    // Recessed top rail and segmented receiver. Batch with the static gun shell.
+    forged(
+      "rail",
+      o,
+      steel,
+      0,
+      0.099,
+      -len * 0.06,
+      w * 1.24,
+      0.021,
+      len * 0.61,
+    );
+    for (let i = 0; i < 10; i++) {
+      const z = len * (0.218 - i * 0.059);
+      b(dark, 0, 0.111, z, w * 1.11, 0.009, len * 0.036);
+      if (i === 1 || i === 8)
+        b(c, 0, 0.116, z, w * 0.48, 0.002, len * 0.021, true);
+    }
+    for (const s of [-1, 1]) {
+      forged(
+        "rail",
+        o,
+        steel,
+        s * w * 0.9,
+        0.005,
+        end - 0.019,
+        0.026,
+        0.143,
+        0.096,
+      ).rotation.x = -0.15;
+      b(black, s * w * 0.86, 0.063, end + 0.013, 0.021, 0.018, 0.019);
+      b(orange, s * w * 0.86, 0.063, end + 0.024, 0.011, 0.006, 0.004, true);
+      forged(
+        "rail",
+        o,
+        dark,
+        s * w * 0.8,
+        0.084,
+        -len * 0.25,
+        0.036,
+        0.052,
+        len * 0.32,
+      );
+      for (let i = 0; i < 4; i++)
+        b(
+          i === 0 ? orange : steel,
+          s * (w + 0.046),
+          0.068,
+          -len * (0.25 + i * 0.036),
+          0.012,
+          0.036,
+          len * 0.018,
+          i === 0,
+        ).rotation.x = -0.34;
+    }
+    if (id === 0) {
+      for (const s of [-1, 1]) {
+        forged(
+          "rail",
+          o,
+          steel,
+          s * 0.046,
+          0.149,
+          0.073,
+          0.019,
+          0.056,
+          0.021,
+        ).rotation.z = s * 0.28;
+        b(c, s * 0.046, 0.15, 0.085, 0.006, 0.022, 0.004, true).rotation.z =
+          s * 0.28;
+      }
+      b(dark, 0, 0.182, 0.044, 0.092, 0.01, 0.067);
+    }
+  }
   b(steel, 0, 0, end, w * 1.95, 0.14, 0.036);
   b(black, 0, 0.018, end + 0.019, w * 1.7, 0.08, 0.012);
   b(c, 0, -0.044, end + 0.019, 0.035, 0.009, 0.007, true);
-  if (!close) dress(o, id, w, end, len, false);
+  if (!close) {
+    dress(o, id, w, end, len, false);
+    for (const s of [-1, 1]) {
+      const side = s * (w + 0.053);
+      b(dark, side, 0.004, 0, 0.009, 0.07, len * 0.46);
+      b(c, side + s * 0.006, 0.03, 0, 0.005, 0.009, len * 0.42, true);
+      for (let i = 0; i < 4; i++)
+        b(
+          i === 0 ? orange : steel,
+          side + s * 0.007,
+          -0.008,
+          len * (i * 0.051 - 0.135),
+          0.006,
+          0.033,
+          len * 0.024,
+        ).rotation.x = -0.32;
+      b(
+        c,
+        side + s * 0.007,
+        -0.008,
+        len * 0.145,
+        0.006,
+        0.022,
+        len * 0.079,
+        true,
+      );
+    }
+  }
   bake(o);
   if (close) dress(o, id, w, end, len, close);
   return o;
@@ -192,8 +337,12 @@ export function pilot(team, skin = 0, hero = false) {
     body = group(rig),
     head = group(body, 0, 1.62, 0);
   const cyan = team ? 0xff4b30 : 0x31f5ff,
-    shell = [white, 0xc34027, 0x46577f][skin],
-    accent = team ? orange : 0x168dbe;
+    shell = hero
+      ? [white, 0xc34027, 0x46577f][skin]
+      : (team ? [0xff653b, 0xdc3721, 0xbd3643] : [white, 0x379cdb, 0x435b89])[
+          skin
+        ],
+    accent = team ? 0xfe4423 : 0x129cdc;
   const part = (o, c, x, y, z, w, h, d, r = 0.032, l = false) =>
     box(
       o,
@@ -209,31 +358,66 @@ export function pilot(team, skin = 0, hero = false) {
     );
   const plate = (...a) => part(body, ...a),
     helm = (...a) => part(head, ...a);
-  // Faceted helmet brow, curved visor and layered shoulder caps.
-  function shellPart(parent, color, x, y, z, w, h, depth, glow = false) {
-    const m = new T.Mesh(
-      new T.SphereGeometry(1, hero ? 20 : 10, hero ? 12 : 6),
-      glow
-        ? new T.MeshBasicMaterial({ color })
-        : new T.MeshStandardMaterial({ color }),
-    );
-    m.position.set(x, y, z);
-    m.scale.set(w, h, depth);
-    parent.add(m);
-    return m;
+  forged("helmet", head, shell, 0, 0.047, 0, 0.437, 0.407, 0.439);
+  forged("guard", head, dark, 0, -0.04, -0.045, 0.409, 0.3, 0.423);
+  forged("rail", head, black, 0, 0.014, -0.19, 0.438, 0.164, 0.188);
+  forged("guard", body, dark, 0, 1.15, 0, 0.54, 0.65, 0.335);
+  forged("plate", body, steel, 0, 1.205, 0.191, 0.415, 0.5, 0.215);
+  forged("plate", body, black, 0, 1.21, 0.274, 0.286, 0.4, 0.103);
+  for (const s of [-1, 1]) {
+    forged("rail", body, black, s * 0.188, 1.31, 0.213, 0.107, 0.328, 0.15);
+    forged("plate", body, shell, s * 0.187, 1.332, 0.221, 0.118, 0.28, 0.156);
+    plate(accent, s * 0.188, 1.366, 0.303, 0.076, 0.066, 0.016);
   }
-  shellPart(head, shell, 0, 0.108, 0, 0.227, 0.159, 0.222);
-  shellPart(head, black, 0, 0.014, -0.174, 0.218, 0.104, 0.114);
-  shellPart(head, cyan, 0, 0.014, -0.195, 0.197, 0.035, 0.102, true);
-  plate(black, 0, 1.14, 0, 0.44, 0.64, 0.29, 0.08);
-  plate(steel, 0, 1.22, 0.195, 0.43, 0.55, 0.22);
+  plate(accent, 0, 1.258, 0.33, 0.169, 0.241, 0.022);
+  for (let i = 0; i < 3; i++)
+    plate(cyan, 0, 1.21 + i * 0.048, 0.345, 0.121, 0.017, 0.008, 0, true);
   plate(black, 0, 1.44, 0, 0.29, 0.27, 0.27);
-  helm(shell, 0, 0.046, 0, 0.426, 0.39, 0.406, 0.113);
-  helm(dark, 0, -0.036, -0.044, 0.414, 0.268, 0.414, 0.084);
-  helm(black, 0, 0.018, -0.194, 0.396, 0.152, 0.154, 0.047);
-  helm(cyan, 0, 0.012, -0.273, 0.326, 0.033, 0.009, 0.002, true);
-  helm(white, 0, 0.012, -0.279, 0.14, 0.01, 0.006, 0.001, true);
-  helm(shell, 0, 0.134, -0.12, 0.285, 0.13, 0.25, 0.05).rotation.x = 0.14;
+  for (const s of [-1, 1]) {
+    helm(
+      cyan,
+      s * 0.093,
+      0.018,
+      -0.285,
+      0.187,
+      0.031,
+      0.012,
+      0,
+      true,
+    ).rotation.z = s * 0.145;
+    helm(
+      white,
+      s * 0.056,
+      0.014,
+      -0.293,
+      0.079,
+      0.008,
+      0.006,
+      0,
+      true,
+    ).rotation.z = s * 0.145;
+    forged(
+      "rail",
+      head,
+      shell,
+      s * 0.1,
+      0.096,
+      -0.19,
+      0.207,
+      0.068,
+      0.196,
+    ).rotation.z = s * 0.113;
+    helm(
+      accent,
+      s * 0.081,
+      0.226,
+      -0.038,
+      0.031,
+      0.02,
+      0.176,
+      0.003,
+    ).rotation.x = 0.12;
+  }
   helm(black, 0, -0.109, -0.205, 0.145, 0.15, 0.134).rotation.x = -0.32;
   helm(steel, 0, -0.136, -0.246, 0.104, 0.09, 0.064);
   for (let j = 0; j < 3; j++)
@@ -241,29 +425,47 @@ export function pilot(team, skin = 0, hero = false) {
   const legs = [];
   for (let s of [-1, 1]) {
     const leg = new T.Bone();
-    shellPart(
+    forged(
+      "guard",
       body,
       shell,
-      s * 0.373,
-      1.373,
+      s * 0.374,
+      1.35,
       0,
-      0.154,
-      0.147,
-      0.203,
-    ).rotation.z = -s * 0.43;
-    shellPart(body, accent, s * 0.461, 1.373, 0, 0.074, 0.109, 0.157);
-    leg.position.set(s * 0.135, 0.87, 0);
+      0.298,
+      0.286,
+      0.405,
+    ).rotation.z = -s * 0.27;
+    forged(
+      "guard",
+      body,
+      accent,
+      s * 0.45,
+      1.35,
+      0,
+      0.17,
+      0.23,
+      0.37,
+    ).rotation.z = -s * 0.27;
+    leg.position.set(s * 0.143, 0.87, s * 0.046);
+    leg.rotation.y = -s * 0.115;
+    leg.rotation.z = s * 0.066;
     rig.add(leg);
     const knee = new T.Bone();
     knee.position.y = -0.42;
     leg.add(knee);
     legs.push(leg);
-    part(leg, dark, 0, -0.21, 0, 0.204, 0.42, 0.22);
-    part(leg, shell, 0, -0.2, -0.019, 0.235, 0.28, 0.26);
-    part(leg, steel, 0, -0.427, -0.04, 0.2, 0.19, 0.265);
-    part(knee, black, 0, -0.346, -0.05, 0.243, 0.19, 0.35);
-    part(knee, shell, 0, -0.186, -0.05, 0.193, 0.235, 0.218);
-    part(knee, cyan, 0, -0.11, -0.162, 0.113, 0.022, 0.016, 0.005, true);
+    forged("plate", leg, dark, 0, -0.19, 0, 0.208, 0.434, 0.206);
+    forged("plate", leg, shell, 0, -0.184, -0.022, 0.222, 0.265, 0.237);
+    part(leg, accent, s * 0.099, -0.176, -0.018, 0.032, 0.158, 0.145, 0);
+    part(leg, black, 0, -0.262, 0.002, 0.209, 0.047, 0.231, 0);
+    forged("guard", knee, steel, 0, -0.007, -0.033, 0.195, 0.187, 0.243);
+    forged("plate", knee, accent, 0, -0.013, -0.139, 0.137, 0.119, 0.063);
+    forged("boot", knee, black, 0, -0.363, -0.046, 0.213, 0.155, 0.334);
+    forged("boot", knee, steel, 0, -0.342, -0.068, 0.198, 0.094, 0.302);
+    forged("plate", knee, dark, 0, -0.187, 0, 0.172, 0.26, 0.184);
+    forged("plate", knee, shell, 0, -0.182, -0.061, 0.178, 0.236, 0.128);
+    part(knee, cyan, 0, -0.113, -0.127, 0.089, 0.017, 0.009, 0, true);
     bake(knee);
     bake(leg);
     helm(shell, s * 0.15, -0.092, -0.159, 0.107, 0.2, 0.136, 0.03).rotation.z =
@@ -309,26 +511,79 @@ export function pilot(team, skin = 0, hero = false) {
       0.001,
       true,
     ).rotation.z = s * 0.26;
-    plate(dark, s * 0.352, 1.208, 0, 0.187, 0.45, 0.243, 0.042).rotation.x =
-      0.26;
-    plate(shell, s * 0.372, 1.352, 0, 0.247, 0.218, 0.358, 0.055).rotation.z =
-      -s * 0.32;
-    plate(accent, s * 0.464, 1.325, 0, 0.086, 0.156, 0.279).rotation.z =
-      -s * 0.32;
+    forged(
+      "rail",
+      body,
+      dark,
+      s * 0.352,
+      1.208,
+      0,
+      0.184,
+      0.426,
+      0.211,
+    ).rotation.x = 0.26;
     plate(
+      cyan,
+      s * 0.399,
+      1.359,
+      -0.198,
+      0.15,
+      0.034,
+      0.024,
+      0,
+      true,
+    ).rotation.z = -s * 0.32;
+    forged(
+      "rail",
+      body,
       shell,
       s * 0.306,
       1.112,
       -0.219,
       0.187,
-      0.199,
-      0.398,
-      0.042,
+      0.178,
+      0.38,
     ).rotation.y = s * 0.34;
-    plate(black, s * 0.226, 1.125, -0.412, 0.161, 0.184, 0.179);
+    forged(
+      "rail",
+      body,
+      accent,
+      s * 0.277,
+      1.122,
+      -0.326,
+      0.193,
+      0.186,
+      0.079,
+    ).rotation.y = s * 0.34;
+    const palmX = hero ? s * 0.188 : s === 1 ? 0.178 : 0.036;
+    const palmZ = hero ? -0.468 : s === 1 ? -0.401 : -0.657;
+    forged("guard", body, black, palmX, 1.068, palmZ, 0.171, 0.169, 0.183);
+    if (!hero && s < 0)
+      forged(
+        "rail",
+        body,
+        steel,
+        -0.096,
+        1.055,
+        -0.493,
+        0.143,
+        0.143,
+        0.413,
+      ).rotation.y = -0.74;
+    for (let j = 0; j < 3; j++)
+      plate(
+        steel,
+        palmX + 0.04 * (j - 1),
+        1.059,
+        palmZ - 0.079,
+        0.029,
+        0.064,
+        0.031,
+        0,
+      );
     plate(steel, s * 0.224, 0.94, 0, 0.13, 0.223, 0.32);
     plate(black, s * 0.223, 0.956, -0.184, 0.124, 0.177, 0.104);
-    plate(cyan, s * 0.229, 1.43, 0.307, 0.04, 0.29, 0.04, 0.005, true);
+    plate(cyan, s * 0.177, 1.32, 0.301, 0.028, 0.199, 0.035, 0.005, true);
     for (let i = 0; i < 3; i++)
       plate(
         dark,
@@ -352,20 +607,20 @@ export function pilot(team, skin = 0, hero = false) {
       0.087,
       0.018,
     );
-  plate(orange, 0, 1.3, -0.238, 0.083, 0.085, 0.026, 0.01, true).rotation.z =
+  plate(cyan, 0, 1.3, -0.238, 0.083, 0.085, 0.026, 0.01, true).rotation.z =
     0.785;
   plate(black, 0, 0.875, 0, 0.487, 0.116, 0.347);
   plate(steel, 0, 0.88, -0.178, 0.142, 0.097, 0.039);
-  head.scale.set(0.84, 0.91, 0.92);
+  head.scale.set(0.79, 0.88, 0.86);
   body.scale.x = 0.86;
   bake(head);
   bake(body);
-  const mount = group(body, 0.163, 1.17, -0.52);
+  const mount = group(body, 0.14, 1.17, -0.52);
   if (hero) {
-    mount.add(device(2));
-    mount.rotation.set(0.23, 1.05, 0);
-    mount.position.set(0.076, 1.1, -0.47);
-    mount.scale.setScalar(1.29);
+    mount.rotation.order = "YXZ";
+    mount.rotation.set(-0.24, 1.74, 0);
+    mount.position.set(0.042, 1.143, -0.473);
+    mount.scale.setScalar(1.18);
     head.rotation.y = 0.23;
   }
   const shield = new T.Mesh(
@@ -373,7 +628,7 @@ export function pilot(team, skin = 0, hero = false) {
     new T.MeshBasicMaterial({
       color: cyan,
       transparent: true,
-      opacity: 0.23,
+      opacity: 0.135,
       wireframe: true,
     }),
   );
@@ -388,9 +643,9 @@ export function distant(team) {
   const g = new T.Group(),
     c = team ? 0xff542a : 0x28e6ff;
   box(g, dark, 0, 0.94, 0, 0.46, 0.52, 0.32);
-  box(g, steel, 0, 1.61, 0, 0.42, 0.4, 0.39);
+  forged("helmet", g, steel, 0, 1.61, 0, 0.375, 0.418, 0.39);
   box(g, c, 0, 1.64, 0, 0.44, 0.09, 0.42, true);
-  box(g, c, 0, 1.25, 0, 0.78, 0.24, 0.35, true);
+  forged("plate", g, c, 0, 1.25, 0, 0.735, 0.28, 0.35, true);
   for (let s of [-1, 1]) box(g, dark, s * 0.153, 0.42, 0, 0.209, 0.84, 0.23);
   return bake(g);
 }
