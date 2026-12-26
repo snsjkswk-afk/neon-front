@@ -98,6 +98,22 @@ export function rally(r, p) {
     by: p.id,
   });
 }
+// All four bunkers share the same clear apron. Use the actual spawn row
+// (including backfills), keeping the middle free until normal routing resumes.
+function departure(p) {
+  if (p.safe === 60) {
+    const rear = Math.abs(p.x) > 29;
+    p.exitLane = p.z === 0 ? (rear ? -1.65 : 1.65)
+      : Math.sign(p.z) * (Math.abs(p.z) > 3 ? 4.4 : 2.5) * (rear ? 1.35 : 1);
+  }
+  if (!p.safe || Math.abs(p.x) <= 23.9) p.exitLane = 0;
+  if (!p.exitLane) return null;
+  const limit = Math.abs(p.x) > 26 ? 4.1 : 6;
+  return {
+    x: Math.sign(p.x) * 23.6,
+    z: Math.max(-limit, Math.min(limit, p.exitLane)),
+  };
+}
 export function think(r, p) {
   if (r.mode === "TRAIN") {
     p.u.fire = false;
@@ -133,7 +149,10 @@ export function think(r, p) {
     call && call.until > r.ticks && call.followers.includes(p.id) ? call : null;
   const hot = r.mode === "HOT" ? hotspot(r.ticks).index : -1;
   const looseCore = r.mode === "CORE" && !r.object.holder;
-  if (
+  const exit = r.mode === "TDM" ? departure(p) : null;
+  if (order) p.exitLane = 0;
+  let n = order ? null : exit;
+  if (!n && (
     p.looseCore !== looseCore ||
     (r.object && (r.ticks + p.seed) % 39 === 0) ||
     p.order !== order ||
@@ -141,7 +160,7 @@ export function think(r, p) {
     (!p.path.length && r.ticks >= (p.retryAt ?? 0)) ||
     r.ticks % 150 === p.seed ||
     p.stuck > 12
-  ) {
+  )) {
     p.order = order;
     p.looseCore = looseCore;
     p.lastHot = hot;
@@ -170,7 +189,7 @@ export function think(r, p) {
     p.path = route(p, x, z);
     p.stuck = 0;
   }
-  let n = p.path.at(-1);
+  n ??= p.path.at(-1);
   if (n && dist(p, n) < 0.24) {
     p.path.pop();
     n = p.path.at(-1);
@@ -207,8 +226,25 @@ export function think(r, p) {
     if (other === p || other.dead || other.off || Math.abs(other.y - p.y) > 1.5)
       continue;
     const d = dist(p, other);
-    if (d >= 1.65) continue;
-    const weight = (1.65 - d) * (other.bot ? 0.55 : 0.85);
+    if (
+      r.mode === "TDM" && !other.bot && other.team === p.team &&
+      Math.abs(p.x) > 19 && d < 8
+    ) {
+      // Yield sideways in a teammate's sightline without reversing the route.
+      const sx = Math.sin(other.a), cz = Math.cos(other.a);
+      const x = p.x - other.x, z = p.z - other.z;
+      const lateral = x * cz + z * sx;
+      if (x * sx - z * cz > 0 && Math.abs(lateral) < 1.45) {
+        const push = (Math.sign(lateral) || Math.sign(p.exitLane || 1)) *
+          (1.45 - Math.abs(lateral)) * 0.75;
+        dx += cz * push;
+        dz += sx * push;
+      }
+    }
+    const spread = r.mode === "TDM" && other.team === p.team && Math.abs(p.x) > 19;
+    const radius = spread ? 2.1 : 1.65;
+    if (d >= radius) continue;
+    const weight = (radius - d) * (spread || !other.bot ? 0.85 : 0.55);
     dx += weight * (d ? (p.x - other.x) / d : Math.cos(p.seed));
     dz += weight * (d ? (p.z - other.z) / d : Math.sin(p.seed));
   }
