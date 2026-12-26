@@ -1365,9 +1365,10 @@ function hud() {
   ctx.translate(102, 72);
   ctx.scale(3, 3);
   for (const b of layout(room.map)) {
-    if (b.k === "slab" || b.k === "roof" || b.k === "canopy") continue;
+    if (b.k === "slab" || b.k === "roof" || b.k === "canopy" ||
+        (b.y - b.h/2 >= 2 && b.k !== "bridge" && b.k !== "platform")) continue;
     ctx.fillStyle =
-      b.k === "bridge" || b.k === "step"
+      b.k === "bridge" || b.k === "step" || b.k === "platform"
         ? "#69d2ff65"
         : b.k === "ramp" || b.k === "tunnel"
           ? "#283951"

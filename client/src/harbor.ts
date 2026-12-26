@@ -1,7 +1,9 @@
+import { freight, skyline } from "./facades";
 import * as T from "three";
 import { Reflector } from "three/addons/objects/Reflector.js";
 import { pads, padsFor, layout, zones, hotspot } from "../../shared/world.ts";
 import { box, group, bake } from "./models";
+import { landmark, dockLights } from "./landmarks";
 import { structure, scenery, deck } from "./structures";
 export function sign(
   parent,
@@ -51,11 +53,13 @@ export function harbor(scene) {
  vec3 d=normalize(v);
  float y=d.y;
  float s=distance(normalize(vec3(.46,.145,-1.)),d);
- vec3 col=mix(vec3(1.,.48,.29),vec3(.32,.35,.58),smoothstep(-.1,.26,y));
- col=mix(col,vec3(.025,.12,.27),smoothstep(.14,.55,y));
+ vec3 col=mix(vec3(1.,.57,.32),vec3(.315,.40,.66),smoothstep(-.1,.26,y));
+ col=mix(col,vec3(.035,.14,.31),smoothstep(.14,.55,y));
  col+=vec3(.78,.35,.04)*exp(-s*5.);
- float line=sin(y*250.+sin(d.x*12.+time*.04)*2.+d.x*20.);
- col+=smoothstep(.73,1.,line)*.11*smoothstep(.1,.5,y)*sin(d.x*8.+time*.06);
+ float band = y + .017*sin(8.*d.x+time*.02)+.008*sin(19.*d.z);
+ float clouds = smoothstep(.35,.94,sin(53.*band+1.4*sin(5.*d.x))* .54+.46);
+ col+=vec3(.19,.105,.082)*clouds*smoothstep(.03,.17,y)*(1.-smoothstep(.22,.49,y));
+ col+=vec3(.18,.08,.025)*exp(-abs(y-.035)*14.);
  col=mix(col,col*vec3(.085,.18,.37),night);
  if(s<.105&&(y>.137||fract(y*91.)>.25))col=mix(vec3(1.,.94,.68),vec3(.48,.9,1.),night);
  gl_FragColor=vec4(col,1.);
@@ -86,7 +90,7 @@ export function harbor(scene) {
     mint = 0x4cfbff,
     amber = 0xff7538;
   box(sea, 0x295279, 0, -4.4, 0, 300, 0.2, 300);
-  for (let i = 0; i < 600; i++)
+  for (let i = 0; i < 180; i++)
     box(
       sea,
       rand() < 0.66 ? 0x68899f : 0xfca08a,
@@ -101,6 +105,7 @@ export function harbor(scene) {
   bake(sea);
   let reflection;
   const rotors = [];
+  const towers: T.BoxGeometry[] = [];
   for (let i = 0; i < 110; i++) {
     let a = i * 2.4,
       r = 64 + rand() * 60,
@@ -108,28 +113,21 @@ export function harbor(scene) {
       z = Math.sin(a) * r,
       h = 6 + rand() ** 2 * 37,
       w = 3 + rand() * 7;
-    box(town, rand() < 0.6 ? navy : mid, x, h / 2 - 5, z, w, h, w);
-    box(town, mid, x, h - 4.8, z, w * 0.65, 1, w * 0.65);
-    box(town, navy, x, h - 3, z, 0.2, 4, 0.2);
-    box(town, amber, x, h - 1, z, 0.27, 0.3, 0.27, true);
-    const light = rand() < 0.56 ? mint : amber;
-    for (let j = 0; j < h - 2; j += 1.6)
-      if (rand() > 0.32) {
-        box(town, light, x, j - 3, z, w + 0.08, 0.13, w + 0.08, true);
-      }
-    box(
-      town,
-      light,
-      x + w * 0.45,
-      h * 0.63 - 5,
-      z,
-      0.19,
-      h * 0.69,
-      w + 0.18,
-      true,
-    );
+    const tower = new T.BoxGeometry(w, h, w);
+    tower.translate(x, h / 2 - 5, z);
+    towers.push(tower);
+    const top = h - 5;
+    box(town, navy, x, top - 0.1, z, w + 0.08, 0.31, w + 0.08);
+    if (i % 3 !== 1) box(town, mid, x, top + 0.48, z, w * 0.69, 1.1, w * 0.72);
+    if (i % 3 === 0) {
+      box(town, navy, x, top + 2.2, z, 0.16, 3, 0.16);
+      box(town, amber, x, top + 3.78, z, 0.26, 0.26, 0.26, true);
+    }
+    if (i % 4 === 0)
+      box(town, amber, x, top - 1.6, z, w + 0.1, 0.12, w + 0.1, true);
   }
-  for (let x of [-48, -23, 6, 43]) {
+  skyline(town, towers);
+  for (let x of [-48, -23, -4, 43]) {
     let z = -42;
     box(town, 0xbac9d7, x, 6, z, 0.44, 26, 0.44);
     const rotor = group(scene, x, 19, z + 0.3);
@@ -154,27 +152,33 @@ export function harbor(scene) {
     const map = group(scene),
       city = name === "天际都市",
       ice = name === "极地基地";
+    const dock = name === "深夜";
     const vehicle = group(map);
     if (city) {
+      const skylineBlocks: T.BoxGeometry[] = [];
       for (let s of [-1, 1])
         for (let i = -3; i <= 3; i++) {
           const x = i * 13,
             z = s * (35 + Math.abs(i % 2) * 7),
             h = 22 + rand() * 48;
-          box(map, 0x242046, x, h / 2 - 8, z, 10, h, 10);
-          for (let y = 0; y < h - 8; y += 1.5)
+          const tower = new T.BoxGeometry(10, h, 10);
+          tower.translate(x, h / 2 - 8, z);
+          skylineBlocks.push(tower);
+          for (let y = 2; y < h - 8; y += 7.5) {
+            box(map, navy, x, y, z, 10.25, 0.65, 10.25);
             box(
               map,
-              y % 3 ? 0x5c86bf : 0x4f407c,
+              i % 2 ? mint : 0xf975de,
               x,
-              y,
+              y + 0.3,
               z,
-              10.1,
-              0.53,
-              10.1,
+              10.28,
+              0.053,
+              10.28,
               true,
             );
-          box(map, 0xff46ce, x + 4, 8, z, 1, 32, 10.3, true);
+          }
+          box(map, 0xff46ce, x + 4, 8, z, 0.23, 32, 10.3, true);
           sign(
             map,
             i % 2 ? "LUNA  /  09" : "SKYLINE",
@@ -188,6 +192,7 @@ export function harbor(scene) {
             "#211536",
           );
         }
+      skyline(map, skylineBlocks);
       for (let s of [-1, 1]) {
         box(map, 0x282444, s * 12, 12, 0, 3, 0.55, 75);
         box(map, 0x7865ff, s * 12, 12, 0, 3.15, 0.12, 76, true);
@@ -205,9 +210,15 @@ export function harbor(scene) {
             "#321957",
           );
       }
-      box(vehicle, 0x43365c, 0, 0, 0, 6, 0.94, 2);
-      box(vehicle, mint, 0, 0.42, 0, 5, 0.36, 2.14, true);
-      box(vehicle, 0xff4f8b, -4, 0, 0, 3, 0.12, 1, true);
+      for (const car of [-1,0,1]) {
+        const x = car*6.4;
+        box(vehicle,0x41456d,x,0,0,6.2,1.76,2.25,false,.22);
+        box(vehicle,mint,x,-.48,0,6.22,.08,2.3,true);
+        for(let i=-2;i<=2;i++)
+          box(vehicle,i===0?0xff8f60:0x92ecff,x+i*1.12,.18,0,.88,.64,2.28,true);
+      }
+      box(map,navy,0,6.93,-26,110,.34,2.6);
+      box(map,mint,0,6.93,-26,110,.074,2.65,true);
     } else if (ice) {
       const glacier = new T.MeshStandardMaterial({
         color: 0xbadffa,
@@ -243,6 +254,10 @@ export function harbor(scene) {
         for (let i = 0; i < 4; i++)
           box(map, 0xff9739, s * 34.8, 4, i * 6 - 9, 0.3, 0.25, 4, true);
       }
+    } else if (dock) {
+      dockLights(map);
+      box(vehicle,navy,0,0,0,12,2,3);
+      box(vehicle,mint,0,.52,0,12,.11,3.05,true);
     } else {
       for (let s of [-1, 1]) {
         box(map, 0xf88731, s * 39, 8, -14, 1.5, 24, 1.5);
@@ -259,8 +274,9 @@ export function harbor(scene) {
       }
     }
     bake(vehicle);
-    scenery(map, city, ice);
+    if (!dock) scenery(map, city, ice);
     for (const b of layout(name)) {
+      if (landmark(map, b, sign)) continue;
       if (structure(map, b, city, ice, sign)) continue;
       const { x, y, z, w, h, d, k } = b;
       if (k === "glass") {
@@ -298,7 +314,19 @@ export function harbor(scene) {
       if (city)
         c = k === "slab" ? 0x343157 : k === "cargo" ? 0x633f97 : 0x34395b;
       box(map, c, x, y, z, w, h, d);
-      // Harbour freight retains corrugated siding.
+      if (k === "bridge" || k === "roof") {
+        const n = Math.ceil(w / 2);
+        for (let i = 0; i < n; i++) {
+          const midX = x + w * ((i + 0.5) / n - 0.5);
+          box(map, 0x647792, midX, y, z, w / n - 0.09, h * 0.59, d + 0.038);
+          box(map, navy, midX, y, z, w / n - 0.23, h * 0.36, d + 0.049);
+          if (i % 3 === 0)
+            box(map, 0xffb654, midX, y, z, 0.59, h * 0.17, d + 0.057, true);
+        }
+      }
+      if (k === "step")
+        box(map, 0x22344b, x, y + h / 2 - 0.12, z, w + 0.028, 0.061, d + 0.03);
+
       const light = x > 0 ? amber : mint;
       if (["rim", "wall", "bridge", "step", "roof", "tunnel"].includes(k))
         box(
@@ -334,10 +362,6 @@ export function harbor(scene) {
           for (let j of [-1, 1])
             box(map, mid, x + (s * w) / 2, y, z + (j * d) / 2, 0.16, h, 0.16);
         }
-        for (let i = 0.25; i < w; i += 0.42)
-          box(map, c, x - w / 2 + i, y, z, 0.095, h - 0.35, d + 0.09);
-        for (let i = 0.25; i < d; i += 0.42)
-          box(map, c, x, y, z - d / 2 + i, w + 0.09, h - 0.35, 0.095);
         box(
           map,
           light,
@@ -349,24 +373,43 @@ export function harbor(scene) {
           d + 0.12,
           true,
         );
-        if (k === "cargo")
-          sign(
-            map,
-            x > 0 ? "NF / 02" : "NF / 01",
-            x,
-            y,
-            z + d / 2 + 0.06,
-            2,
-            0.64,
-            0,
-            "#f8fbff",
-          );
       }
-      if (k === "wall")
-        for (let i = -3; i <= 3; i++)
-          box(map, navy, x + i, y, z, 0.1, h, d + 0.12);
+      if (k === "wall" || k === "rim") {
+        const long = w > d,
+          span = Math.max(w, d),
+          segments = Math.ceil(span / 3.2);
+        for (let i = 0; i < segments; i++) {
+          const offset = span * ((i + 0.5) / segments - 0.5);
+          const cx = x + (long ? offset : 0),
+            cz = z + (long ? 0 : offset);
+          box(
+            map,
+            navy,
+            cx,
+            y,
+            cz,
+            long ? 0.15 : w + 0.08,
+            h,
+            long ? d + 0.08 : 0.15,
+          );
+          box(
+            map,
+            light,
+            cx,
+            y + 0.21 * h,
+            cz,
+            long ? 0.17 : w + 0.09,
+            0.38,
+            long ? d + 0.09 : 0.17,
+            true,
+          );
+        }
+        box(map, navy, x, 0.18, z, w + 0.09, 0.36, d + 0.09);
+        box(map, 0x657d97, x, h - 0.23, z, w + 0.08, 0.18, d + 0.08);
+      }
     }
-    deck(map, layout(name), city, ice);
+    freight(map, layout(name), city, ice);
+    deck(map, layout(name), city, ice,dock);
     for (let s of [-1, 1]) {
       for (let i = -31; i < 32; i += 2)
         box(
@@ -392,7 +435,7 @@ export function harbor(scene) {
       );
       sign(
         map,
-        ice ? "ARCTIC  //  07" : city ? "SKYLINE" : "NEON  //  HARBOR",
+        ice ? "ARCTIC  //  07" : city ? "SKYLINE" : dock ? "DRY DOCK  //  04" : "NEON  //  HARBOR",
         s * 13,
         1,
         s * 23.74,
@@ -495,7 +538,7 @@ export function harbor(scene) {
 
     const ice = name === "极地基地",
       city = name === "天际都市";
-    const id = ice || city ? name : "港湾";
+    const id = name ?? "日落";
     padsFor(name).forEach(([x, z], i) =>
       launchers[i].position.set(x, 0.036, z),
     );
@@ -504,13 +547,13 @@ export function harbor(scene) {
     const v = districts.get(id).vehicle;
     v.position.set(
       city ? ((t * 9) % 112) - 56 : ((t * 6) % 164) - 104,
-      city ? 8 + Math.sin(t) : 1.25,
-      city ? -19 : 28,
+      city ? 8.04 : 1.25,
+      city ? -26 : 28,
     );
     sea.visible = !city;
     town.visible = !ice;
     sun.color.set(ice ? 0xc5ecff : city ? 0xfbb2ef : 0xffd4a3);
-    rotors.forEach((o) => (o.visible = !ice && !city));
+    rotors.forEach((o) => (o.visible = !ice && !city && !night));
     bits.material.size = ice ? 0.125 : 0.048;
     bits.material.color.set(ice ? 0xffffff : 0xffc875);
     if (ice) {
@@ -535,11 +578,11 @@ export function harbor(scene) {
     sky.position.copy(cam.position);
     sky.material.uniforms.time.value = t;
     sky.material.uniforms.night.value = +night;
-    sun.intensity = night ? 0.58 : 2.25 + 0.15 * Math.sin(t * 0.4);
-    hemi.intensity = night ? 0.89 : 1.68;
+    sun.intensity = night ? 0.74 : 2.65 + 0.15 * Math.sin(t * 0.4);
+    hemi.intensity = night ? 1.06 : 1.45;
     scene.fog ??= new T.FogExp2();
-    scene.fog.color.set(ice ? 0xd5f0ff : night ? 0x253258 : 0x997f98);
-    scene.fog.density = ice ? 0.021 : 0.009;
+    scene.fog.color.set(ice ? 0xd5f0ff : night ? 0x253258 : 0xa190ab);
+    scene.fog.density = ice ? 0.019 : night ? 0.011 : 0.012;
     bits.position.y = Math.sin(t * 0.33) * 2;
     bits.rotation.y = t * 0.016;
     rotors.forEach((o) => (o.rotation.z = t * 0.36));

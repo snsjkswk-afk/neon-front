@@ -4,13 +4,13 @@ import type { Block } from "../../shared/world.ts";
 
 // One metre-scaled atlas per district: deck seams, runway paint, contact
 // shadows and light spill. Draw only on the main slabs, never over the trench.
-export function deck(map, blocks: Block[], city: boolean, ice: boolean) {
+export function deck(map, blocks: Block[], city: boolean, ice: boolean, dock: boolean) {
   const canvas = document.createElement("canvas");
-  canvas.width = 1360;
-  canvas.height = 960;
+  canvas.width = 2040;
+  canvas.height = 1440;
   const c = canvas.getContext("2d")!;
-  c.setTransform(20, 0, 0, 20, 680, 480);
-  c.fillStyle = ice ? "#d3e7ef" : city ? "#2f3051" : "#59657a";
+  c.setTransform(30, 0, 0, 30, 1020, 720);
+  c.fillStyle = ice ? "#d3e7ef" : city ? "#2f3051" : dock ? "#203e58" : "#485971";
   c.fillRect(-34, -24, 68, 48);
   if (!ice) {
     c.lineWidth = 0.045;
@@ -23,6 +23,65 @@ export function deck(map, blocks: Block[], city: boolean, ice: boolean) {
         c.fillStyle = "#11223788";
         c.fillRect(i + 0.15, j + 0.14, 0.23, 0.075);
       }
+  }
+  // Inlaid service channels and fasteners, painted into the existing deck.
+  for (const side of [-1, 1]) {
+    c.save();
+    c.scale(side, side);
+    c.fillStyle = ice ? "#7698ac" : "#152942";
+    c.fillRect(-33, 1.86, 66, 0.33);
+    c.fillStyle = ice ? "#badfee" : "#5b718a";
+    for (let i = -33; i < 33; i += 0.18) c.fillRect(i, 1.9, 0.094, 0.25);
+    c.fillStyle = city ? "#69d9fe" : ice ? "#446780" : "#efad52";
+    c.fillRect(-33, 1.79, 66, 0.045);
+    c.fillRect(-33, 2.25, 66, 0.045);
+    c.fillStyle = "#e1e9fa95";
+    for (let i = -31; i < 32; i += 4) {
+      c.fillRect(i, 0.16, 0.32, 0.055);
+      c.fillRect(i, 0.16, 0.055, 0.32);
+      c.fillRect(i + 1.1, 1.44, 0.8, 0.055);
+    }
+    c.fillStyle = "#121e3240";
+    c.fillRect(5, 3, 26, 1.3);
+    c.restore();
+  }
+  for (const side of [-1,1]) {
+    c.save();
+    c.scale(side,side);
+    if(dock){
+      c.fillStyle="#091c32";
+      c.fillRect(-13,4.92,26,4.16);
+      for(let i=-13;i<13;i++){
+        c.fillStyle="#78ecef";
+        c.fillRect(i,4.68,.57,.085);
+        c.fillRect(i,9.24,.57,.085);
+        const glow=c.createLinearGradient(0,3,0,5);
+        glow.addColorStop(0,"#00dfff00");
+        glow.addColorStop(1,"#00dfff69");
+        c.fillStyle=glow;
+        c.fillRect(i,3,1,2);
+      }
+    }else if(city){
+      c.fillStyle="#f3f1ffae";
+      for(let i=0;i<9;i++) c.fillRect(6.25,-3.1+i*.73,2.5,.35);
+      c.fillStyle="#ff6bbb";
+      c.fillRect(5.95,-3.3,.066,6.6);
+    }else if(ice){
+      c.strokeStyle="#477089";c.lineWidth=.11;
+      for(const radius of [2.04,2.25]){
+        c.beginPath();c.arc(0,5.8,radius,0,Math.PI*2);c.stroke();
+      }
+      c.fillStyle="#e17e24";
+      for(let i=0;i<10;i++)c.fillRect(-3.1,7.5+i*.52,.34,.24);
+    }else{
+      c.fillStyle="#182632";c.fillRect(1.52,-6.9,.48,13.8);
+      c.fillStyle="#ffb638";
+      for(let i=-11;i<11;i++){
+        c.beginPath();c.moveTo(1.52,i*.6);c.lineTo(2,i*.6+.21);
+        c.lineTo(2,i*.6+.5);c.lineTo(1.52,i*.6+.29);c.fill();
+      }
+    }
+    c.restore();
   }
   for (const b of blocks) {
     const { x, z, w, d, k } = b;
@@ -44,8 +103,24 @@ export function deck(map, blocks: Block[], city: boolean, ice: boolean) {
     }
     if (b.y - b.h / 2 > 0.01 || b.y <= 0 || k === "step") continue;
     c.save();
-    c.shadowColor = "#020e22cc";
-    c.shadowBlur = 16;
+    // Project a soft diagonal shadow from the sun, even without shadow maps.
+    const dx = -0.53 * b.h,
+      dz = 0.69 * b.h;
+    c.fillStyle = "#07112860";
+    c.beginPath();
+    for (const [a, b] of [
+      [-w / 2, -d / 2],
+      [w / 2, -d / 2],
+      [w / 2, d / 2],
+      [w / 2 + dx, d / 2 + dz],
+      [-w / 2 + dx, d / 2 + dz],
+      [-w / 2 + dx, -d / 2 + dz],
+    ])
+      c.lineTo(x + a, z + b);
+    c.closePath();
+    c.fill();
+    c.shadowColor = "#020e22ee";
+    c.shadowBlur = 27;
     c.fillStyle = "#101f3377";
     c.fillRect(x - w / 2, z - d / 2, w, d);
     c.restore();
@@ -80,20 +155,20 @@ export function deck(map, blocks: Block[], city: boolean, ice: boolean) {
     }
     c.restore();
   }
-  const pixels = c.getImageData(0, 0, 1360, 960);
+  const pixels = c.getImageData(0, 0, canvas.width, canvas.height);
   let seed = 23;
   for (let i = 0; i < pixels.data.length; i += 4) {
     seed = (seed * 16807) % 2147483647;
-    const noise = (seed % 23) - 11;
+    const noise = (seed % 11) - 5;
     for (let j = 0; j < 3; j++) pixels.data[i + j] += noise;
   }
   c.putImageData(pixels, 0, 0);
   const tex = new T.CanvasTexture(canvas);
   tex.colorSpace = T.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   const mat = new T.MeshStandardMaterial({
     map: tex,
-    roughness: city ? 0.44 : 0.86,
+    roughness: city ? 0.44 : dock ? 0.37 : 0.86,
   });
   for (const b of blocks) {
     if (b.k !== "slab" || b.y + b.h / 2 !== 0) continue;
@@ -142,6 +217,10 @@ export function structure(map, b: Block, city: boolean, ice: boolean, sign) {
       drum(map, x, h * t, z, r * 1.055, 0.34, ink);
       drum(map, x, h * t + 0.19, z, r * 1.06, 0.08, gold, true);
     }
+    for (const level of [0.2, 0.67]) {
+      drum(map, x, h * level, z, r * 1.04, 0.13, ink);
+      drum(map, x, h * level + 0.074, z, r * 1.043, 0.038, gold);
+    }
     drum(map, x, h - 0.22, z, r * 1.03, 0.44, snow);
     for (let i = 0; i < 12; i++) {
       const a = (i * Math.PI) / 6;
@@ -176,6 +255,27 @@ export function structure(map, b: Block, city: boolean, ice: boolean, sign) {
         false,
         0.085,
       );
+    }
+    for (let i = 0; i < n; i++) {
+      const t = span * ((i + 0.5) / n - 0.5),
+        cx = x + (alongX ? t : 0),
+        cz = z + (alongX ? 0 : t);
+      const trim = (color, cy, width, height, extra) =>
+        box(
+          map,
+          color,
+          cx,
+          cy,
+          cz,
+          alongX ? width : w + extra,
+          height,
+          alongX ? d + extra : width,
+        );
+      trim(ink, h - 0.39, (span / n) * 0.64, 0.18, 0.11);
+      trim(steel, h - 0.39, (span / n) * 0.49, 0.046, 0.13);
+      trim(steel, 0.75, (span / n) * 0.71, 0.31, 0.105);
+      trim(ink, 0.75, (span / n) * 0.6, 0.19, 0.114);
+      trim(gold, 0.75, 0.19, 0.064, 0.123);
     }
     band(ink, 1.67, 0.78, 0.115);
     band(gold, 1.23, 0.105, 0.14, true);
@@ -293,6 +393,11 @@ export function structure(map, b: Block, city: boolean, ice: boolean, sign) {
     }
   } else if (k === "parapet" || (city && k === "bridge")) {
     band(0x262443, y, h, 0);
+    if (city && k === "parapet" && z === 0) {
+      const side = Math.sign(x);
+      sign(map, "M2    SKYLINE", x + side * (w / 2 + 0.04), y, z, 4.45, 0.59,
+        side * Math.PI / 2, "#bfffff", "#211948");
+    }
     band(
       k === "parapet" ? 0xff82cd : aqua,
       y + h / 2 - 0.08,

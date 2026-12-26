@@ -49,9 +49,19 @@ for (const s of [-1, 1]) {
   for (let z of [-5, 5]) solid(s * 30, 1.6, z, 7, 3.2, 0.5, "wall");
   solid(s * 32, 1.6, 0, 0.5, 3.2, 5, "wall");
 }
-// The harbour alone has a freight underpass. Only spawn bunkers and
-// perimeter barriers are shared between districts.
-function district(city: boolean) {
+// Sunset: a loading portal across B and two walkable container tops at A.
+for (const s of [-1, 1]) {
+  solid(0, 4, s * 4.85, 1.55, 8, 1.35, "gantry");
+  for (let i = 0; i < 14; i++) {
+    const h = ((i + 1) * 2.7) / 14;
+    solid(s * (15.5 - (i + 0.5) * 0.5), h / 2, -16.3, 0.5, h, 2.4, "step");
+  }
+  solid(s * 14.9, 3.25, -19, 1.2, 1.1, 2.9, "crate");
+}
+solid(0, 8.55, 0, 2, 1.1, 11.3, "hoist");
+solid(0, 5.05, 0, 2.45, 2.3, 5.8, "cargo");
+
+function district(kind: "city" | "ice" | "dock") {
   const list = blocks.filter((b) => ["rim", "roof", "wall"].includes(b.k));
   function put(
     k: string,
@@ -65,7 +75,29 @@ function district(city: boolean) {
     list.push({ x, z, w, d, h, y: bottom + h / 2, k });
   }
   put("slab", 0, 0, 68, 48, 4, -4);
-  if (city) {
+  if (kind === "dock") {
+    // Two repair berths. Leave the centre line, pad exits and both ends open.
+    for (const s of [-1, 1]) {
+      put("hull", 0, s * 7, 12, 3.5, 2.05);
+      put("wheelhouse", -s * 1.6, s * 7.5, 4, 2, 2.15, 2.05);
+      for (const side of [-1, 1]) {
+        put("bollard", side * 8.65, s * 4.25, 1.65, 1.65, 1.86);
+        put("dockwall", side * 16, s * 6.5, 1.3, 7, 3);
+        put("crate", side * 21, s * 11, 3.4, 2, 1.3);
+        put("dockwall", side * 9, s * 18.5, 6, 1, 2.6);
+        put("bollard", side * 4, s * 14, 1.65, 1.65, 1.86);
+        for (let i = 0; i < 10; i++)
+          put(
+            "step",
+            side * (10.75 - i * 0.5),
+            s * 7,
+            0.5,
+            2.4,
+            (i + 1) * 0.205,
+          );
+      }
+    }
+  } else if (kind === "city") {
     // Two parallel shopping galleries linked over B. All four staircases
     // face the spawns. The centre stays open for ground-level escorts.
     put("bridge", 0, 0, 4, 13, 0.4, 2.8);
@@ -81,6 +113,19 @@ function district(city: boolean) {
         put("store", side * 12, s * 16.8, 7, 3.8, 3.9);
         put("crate", side * 24, s * 18, 3, 2, 1.3);
         put("crate", side * 4.5, s * 3.9, 2.6, 1.5, 1.28);
+        // Inward platforms link the elevated concourse to four express stairs.
+        put("platform", side * 7.5, s * 4.85, 3, 3.3, 0.4, 2.8);
+        put("parapet", side * 7.5, s * 3.36, 3, 0.32, 0.84, 3.2);
+        for (let i = 0; i < 16; i++)
+          put(
+            "step",
+            side * (9.25 + i * 0.5),
+            s * 4.95,
+            0.5,
+            2.5,
+            3.2 - i * 0.2,
+          );
+        put("kiosk", side * 4.6, s * 14.4, 3, 2.7, 3.15);
       }
       put("parapet", s * 1.8, 0, 0.38, 5, 0.85, 3.2);
     }
@@ -99,7 +144,7 @@ function district(city: boolean) {
         put("cell", s * 24, side * 12, 3, 3, 5.2);
       }
       put("panel", s * 10, -16, 1, 8, 3.5);
-      put("cell", s * 5, -20, 3.2, 3.2, 5.5);
+      put("cell", s * 5, -22, 3.2, 3.2, 5.5);
       put("panel", s * 16, 15, 8, 1, 3.4);
       put("panel", s * 8, 19, 1, 6, 3.4);
       put("crate", s * 5, 12, 3, 2, 1.35);
@@ -107,13 +152,27 @@ function district(city: boolean) {
     }
     put("canopy", 0, 19, 17, 6, 0.48, 3.4);
     put("cell", 0, 21, 2.5, 2.5, 3.4);
+    for (const s of [-1, 1]) {
+      put("drill", 0, s * 5.8, 2.6, 2.6, 6.6);
+      put("icebank", s * 4.6, -17.5, 2.4, 5.8, 4.4);
+      put("icebank", s * 9.4, 9.9, 2, 4.6, 2.5);
+      put("icebank", s * 19, -11, 5.2, 2.1, 2.15);
+    }
+    put("icearch", 0, -17.5, 6.8, 4.2, 1, 3.4);
   }
   return list;
 }
-const skyDeck = district(true);
-const polar = district(false);
+const skyDeck = district("city");
+const polar = district("ice");
+const dock = district("dock");
 export const layout = (map?: string) =>
-  map === "天际都市" ? skyDeck : map === "极地基地" ? polar : blocks;
+  map === "天际都市"
+    ? skyDeck
+    : map === "极地基地"
+      ? polar
+      : map === "深夜"
+        ? dock
+        : blocks;
 export const zones = [
   [0, -18],
   [0, 0],
