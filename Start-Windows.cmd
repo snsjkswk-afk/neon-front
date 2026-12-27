@@ -10,7 +10,8 @@ if exist "%~dp0.venv\node\node.exe" (
 where node >nul 2>&1 || (echo Install Node.js 24 first. & pause & exit /b 1)
 if not exist node_modules\express call npm install --no-audit --no-fund
 if errorlevel 1 goto fail
-if not exist dist\index.html call npm run build
+rem Refresh the client and shared collision data without clearing local checks.
+call ".\node_modules\.bin\vite.cmd" build client --outDir ../dist --no-emptyOutDir
 if errorlevel 1 goto fail
 set PORT=3000
 start "" /b powershell -NoProfile -Command "Start-Sleep 2; Start-Process 'http://localhost:3000'"
