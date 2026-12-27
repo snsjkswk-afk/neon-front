@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { layout, move, padsFor, trace, zones } from "../shared/world.ts";
+import { layout, move, padsFor, trace, zonesFor, bounds } from "../shared/world.ts";
+import { escortZ } from "../shared/sunset.ts";
 import { begin, spawn, step } from "../server/match.ts";
 
 const maps = ["日落", "深夜", "天际都市", "极地基地"];
@@ -25,8 +26,8 @@ function clear(map, x, z) {
 }
 for (const map of maps) {
   test(map + " / objectives, pads and escort lane", () => {
-    for (const [x, z] of [...zones, ...padsFor(map)]) clear(map, x, z);
-    for (let i = -92; i <= 92; i++) clear(map, i / 4, 0);
+    for (const [x, z] of [...zonesFor(map), ...padsFor(map)]) clear(map, x, z);
+    for (let i = -92; i <= 92; i++) clear(map, i / 4, map === "日落" ? escortZ(i / 4) : 0);
   });
   test(map + " / cover stops both shots and movement", () => {
     const city = map === maps[2];
@@ -73,9 +74,9 @@ for (const map of maps) {
       for (let i = 0; i < 150; i++) step(r);
       for (const p of r.ps)
         assert.ok(
-          Math.abs(p.x) <= 33.4 &&
-            Math.abs(p.z) <= 23.4 &&
-            p.y >= -3.01 &&
+          Math.abs(p.x) <= bounds(map).x - 0.6 &&
+            Math.abs(p.z) <= bounds(map).z - 0.6 &&
+            p.y >= (map === "日落" ? -3.21 : -3.01) &&
             p.y < 15,
           mode,
         );
@@ -85,7 +86,7 @@ for (const map of maps) {
 test("access to container tops, both boat decks and elevated galleries", () => {
   for (const side of [-1, 1]) {
     const a = (-side * Math.PI) / 2;
-    const cargo = player(maps[0], side * 16, -16.3);
+    const cargo = player(undefined, side * 16, -16.3);
     walk(cargo, a, 35);
     walk(cargo, 0, 14);
     assert.ok(cargo.z < -18.5 && cargo.y === 2.7);

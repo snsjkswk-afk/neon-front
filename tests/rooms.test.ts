@@ -58,11 +58,12 @@ test(
     a.emit("cmd", "start");
     await once(d, "frame");
     await wait(3050);
+    const origin = d.frame.d[a.uid][0];
     let seen = once(d, "frame");
     a.emit("input", { a: Math.PI / 2, f: 1 });
     await seen;
     await wait(170);
-    assert.ok(d.frame.d[a.uid][0] > -28);
+    assert.ok(d.frame.d[a.uid][0] > origin + .2);
     // Rejoin inside the 450 ms input timeout, before sending fresh input.
     const pose = once(d, "frame");
     d.emit("input", { a: -0.85, b: 0.23, slot: 1, f: 1 });

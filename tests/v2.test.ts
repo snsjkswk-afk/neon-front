@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { move, layout, pads, padsFor, zones, trace } from "../shared/world.ts";
+import { move, layout, pads, padsFor, zonesFor, trace } from "../shared/world.ts";
 import { begin, fill, removePlayer, spawn, step } from "../server/match.ts";
 import { settle, fresh, level } from "../client/src/career.ts";
 function game(mode, map = "日落", ai = false) {
@@ -188,7 +188,7 @@ test("city stairs reach both galleries, polar side doors and harbour underpass a
 
 test("objectives, launch pads and ground escort path are clear", () => {
   for (const map of ["日落", "天际都市", "极地基地"]) {
-    for (const [x, z] of [...padsFor(map), ...zones]) {
+    for (const [x, z] of [...padsFor(map), ...zonesFor(map)]) {
       assert.ok(
         !layout(map).some(
           (b) =>
@@ -199,7 +199,9 @@ test("objectives, launch pads and ground escort path are clear", () => {
         ),
       );
     }
-    assert.ok(trace({ map, x: -26, z: 0, y: 0 }, [1, 0, 0], []).dist >= 52);
+    const line = trace({ map, x: -26, z: 0, y: 0 }, [1, 0, 0], []);
+    if (map === "日落") assert.ok(Math.abs(line.dist - 13.15) < .001);
+    else assert.ok(line.dist >= 52);
   }
 });
 

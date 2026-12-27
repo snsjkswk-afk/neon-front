@@ -1,4 +1,5 @@
 // Metres, Y up. Yaw 0 faces -Z. World solids are shared by the renderer and simulation.
+import { sunset, portSize, portZones, portPads } from "./sunset.ts";
 export type Block = {
   x: number;
   y: number;
@@ -166,7 +167,7 @@ const skyDeck = district("city");
 const polar = district("ice");
 const dock = district("dock");
 export const layout = (map?: string) =>
-  map === "天际都市"
+  map === "日落" ? sunset : map === "天际都市"
     ? skyDeck
     : map === "极地基地"
       ? polar
@@ -178,6 +179,8 @@ export const zones = [
   [0, 0],
   [0, 15],
 ];
+export const zonesFor = (map?: string) => map === "日落" ? portZones : zones;
+export const bounds = (map?: string) => map === "日落" ? portSize : {x:34,z:24};
 export const rotationTicks = 45 * 30;
 export function hotspot(tick: number) {
   const t = Math.max(0, tick);
@@ -215,7 +218,7 @@ const cityPads = [
   [-12, 12.3],
   [12, 12.3],
 ];
-export const padsFor = (map?: string) => (map === "天际都市" ? cityPads : pads);
+export const padsFor = (map?: string) => (map === "日落" ? portPads : map === "天际都市" ? cityPads : pads);
 export const dashCooldown = 120;
 export const dashTicks = 7;
 export function move(p: any, u: any, dt: number) {
@@ -310,8 +313,9 @@ export function move(p: any, u: any, dt: number) {
       }
     }
   }
-  p.x = clamp(p.x, -33.4, 33.4);
-  p.z = clamp(p.z, -23.4, 23.4);
+  const limit = bounds(p.map);
+  p.x = clamp(p.x, .6 - limit.x, limit.x - .6);
+  p.z = clamp(p.z, .6 - limit.z, limit.z - .6);
   p.ground = false;
   let y = p.y + p.v * dt;
   for (const b of near) {

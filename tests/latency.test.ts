@@ -17,7 +17,7 @@ test(
     t.after(() => s.close());
     s.emit("enter", { quick: true });
     const [id] = await once(s, "identity");
-    let x = -28.2,
+    let x,
       tick = -90;
     s.on("frame", (f) =>
       setTimeout(() => {
@@ -25,10 +25,11 @@ test(
         if (f.d[id]) x = f.d[id][0];
       }, 80),
     );
-    while (tick < 0) await wait(50);
+    while (tick < 0 || x == null) await wait(50);
+    const origin = x;
     const start = Date.now();
     setTimeout(() => s.emit("input", { f: 1, a: Math.PI / 2 }), 80);
-    while (x < -28.1) await wait(10);
+    while (x < origin + .1) await wait(10);
     const dt = Date.now() - start;
     console.log("Delayed movement in ms", dt);
     assert.ok(dt >= 150 && dt < 1200);

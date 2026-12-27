@@ -4,19 +4,21 @@ import {
   trace,
   eye,
   gear,
-  zones,
+  zonesFor,
   hotspot,
   dashCooldown,
 } from "../shared/world.ts";
+import { portSpawn, portTargets, escortZ } from "../shared/sunset.ts";
 export const empty = () => ({ f: 0, r: 0, a: 0, b: 0, slot: 0 });
 function spawnPoint(r, p, preferred, opening) {
   const side = p.team ? 1 : -1;
+  if (r.mode === "TRAIN" && r.map === "日落" && !p.bot) return { x: -24, z: 0 };
   let best,
     clearance = -1;
   // Roster changes can move a player's index while teammates stay in place.
   for (let offset = 0; offset < 8; offset++) {
     const slot = (preferred + offset) % 8;
-    const x = side * (28.2 + (slot % 2) * 1.6);
+    const x = side * ((r.map === "日落" ? portSpawn : 28.2) + (slot % 2) * 1.6);
     const z = [0, -2, 2, 3.7][slot >> 1];
     if (opening || r.mode === "TRAIN") return { x, z };
     let nearest = Infinity;
@@ -87,8 +89,8 @@ export function spawn(r, p, reset = false, opening = false) {
   });
   if (r.mode === "TRAIN" && p.bot)
     Object.assign(p, {
-      x: [-21, -14, -8, 0, 9][i],
-      z: [1.1, 2.4, -1.7, 0, 1.9][i],
+      x: r.map === "日落" ? portTargets[i][0] : [-21, -14, -8, 0, 9][i],
+      z: r.map === "日落" ? portTargets[i][1] : [1.1, 2.4, -1.7, 0, 1.9][i],
       safe: 15,
     });
 }
@@ -99,6 +101,7 @@ let botSerial = 0;
 
 function resetCore(o) {
   o.holder = null;
+  delete o.y;
   o.team = -1;
   o.x = o.z = 0;
 }
@@ -358,7 +361,7 @@ function player(r, p, shots) {
 function capture(r) {
   const hot = r.mode === "HOT" ? hotspot(r.ticks).index : -1;
   if (hot >= 0) r.zones.fill(-1);
-  zones.forEach(([x, z], i) => {
+  zonesFor(r.map).forEach(([x, z], i) => {
     if (hot >= 0 && i !== hot) return;
     const near = r.ps.filter(
       (p) =>
@@ -411,6 +414,7 @@ function objective(r) {
         (a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z),
       )[0];
     if (!holder) return;
+    if (r.map === "日落") o.y = holder.y;
     Object.assign(o, {
       x: holder.x,
       z: holder.z,
@@ -427,7 +431,10 @@ function objective(r) {
       near.some((p) => p.team === 0) && near.some((p) => p.team === 1);
     o.team = r.contested || !near.length ? -1 : near[0].team;
     if (o.team < 0) return;
-    o.x += (o.team ? -1 : 1) * 0.068;
+    const direction = o.team ? -1 : 1;
+    const slope = r.map === "日落" ? (escortZ(o.x + direction * .068) - o.z) / .068 : 0;
+    o.x += direction * .068 / Math.hypot(1, slope);
+    if (r.map === "日落") o.z = escortZ(o.x);
     if ((r.ticks + 1) % 30 === 0) {
       r.scores[o.team]++;
       for (const p of near) {
@@ -437,7 +444,7 @@ function objective(r) {
     }
     if (Math.abs(o.x) >= 23) {
       r.scores[o.team] += 10;
-      o.x = 0;
+      o.x = o.z = 0;
     }
   }
 }

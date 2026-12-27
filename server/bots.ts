@@ -5,9 +5,11 @@ import {
   layout,
   eye,
   trace,
-  zones,
+  zonesFor,
   hotspot,
 } from "../shared/world.ts";
+import { portCell, portRoute } from "./portNav.ts";
+import { lookout } from "../shared/sunset.ts";
 // Walkable square cells with shared edge links. Restrict bots to the upper deck.
 const meshes = new Map();
 function navigation(p) {
@@ -75,16 +77,18 @@ export function rally(r, p) {
   const dir = forward(p.u.a, p.u.b);
   const range = Math.min(18, trace(p, dir, []).dist);
   const goal = { x: p.x + dir[0] * range, z: p.z + dir[2] * range };
-  const mesh = navigation(p);
-  let cell = null,
+  const port = r.map === "日落";
+  const mesh = port ? null : navigation(p);
+  let cell = port ? portCell(goal.x,goal.z,eye(p)+dir[1]*range-1.35) : null,
     best = Infinity;
-  for (const n of mesh.values()) {
+  for (const n of mesh?.values() ?? []) {
     const d = dist(goal, n);
     if (d < best) {
       cell = n;
       best = d;
     }
   }
+  if (!cell) return;
   const followers = r.ps
     .filter((q) => q.bot && q.team === p.team && !q.dead && !q.off)
     .sort((a, b) => dist(a, cell) - dist(b, cell))
@@ -92,15 +96,24 @@ export function rally(r, p) {
     .map((q) => q.id);
   return (r.calls[p.team] = {
     x: cell.x,
+    y: cell.y ?? 0,
     z: cell.z,
     until: r.ticks + rallyLifetime,
     followers,
     by: p.id,
   });
 }
-// All four bunkers share the same clear apron. Use the actual spawn row
+// Split departures around the spawn houses. Use the actual spawn row
 // (including backfills), keeping the middle free until normal routing resumes.
 function departure(p) {
+  if (p.map === "日落") {
+    if (p.safe === 60) {
+      const side = Math.sign(p.z) || (Math.abs(p.x) > 39 ? -1 : 1);
+      p.exitLane = side * (5.4 + (p.seed % 3) * .7);
+    }
+    if (!p.safe || Math.abs(p.z) > 5 || Math.abs(p.x) < 33) p.exitLane = 0;
+    return p.exitLane ? { x: Math.sign(p.x) * 32.9, z: p.exitLane } : null;
+  }
   if (p.safe === 60) {
     const rear = Math.abs(p.x) > 29;
     p.exitLane = p.z === 0 ? (rear ? -1.65 : 1.65)
@@ -148,6 +161,8 @@ export function think(r, p) {
   const order =
     call && call.until > r.ticks && call.followers.includes(p.id) ? call : null;
   const hot = r.mode === "HOT" ? hotspot(r.ticks).index : -1;
+  const port = r.map === "日落";
+  const zones = zonesFor(r.map);
   const looseCore = r.mode === "CORE" && !r.object.holder;
   const exit = r.mode === "TDM" ? departure(p) : null;
   if (order) p.exitLane = 0;
@@ -166,7 +181,9 @@ export function think(r, p) {
     p.lastHot = hot;
     p.retryAt = r.ticks + 30;
     let [x, z] = zones[(p.seed + Math.floor(r.ticks / 360)) % 3];
+    let y = 0;
     if (order) {
+      y = order.y;
       x = order.x;
       z = order.z;
     } else if (looseCore) {
@@ -174,6 +191,7 @@ export function think(r, p) {
       x = r.object.x;
       z = r.object.z;
     } else if (r.object) {
+      y = r.object.y ?? 0;
       const spacing = [0.45, 1.2, 2.1][p.seed % 3];
       x = r.object.x + Math.cos(p.seed * 2.4) * spacing;
       z = r.object.z + Math.sin(p.seed * 2.4) * spacing;
@@ -182,11 +200,16 @@ export function think(r, p) {
       const angle = p.seed * 2.4;
       x += 1.95 * Math.cos(angle);
       z += 1.95 * Math.sin(angle);
+    } else if (port) {
+      // Send one pair through the cellars and rotate balcony/clock sentries.
+      const role = (p.seed + Math.floor(r.ticks / 360)) % 8;
+      if (role < 4) [x, y, z] = lookout[role];
+      else [x,z] = zones[role % 3];
     } else if (Math.random() < 0.5) {
       x = (Math.random() - 0.5) * 44;
       z = Math.random() * 20 - 13;
     }
-    p.path = route(p, x, z);
+    p.path = port ? portRoute(p, x, z, y) : route(p, x, z);
     p.stuck = 0;
   }
   n ??= p.path.at(-1);
@@ -216,6 +239,7 @@ export function think(r, p) {
       error * Math.cos(r.ticks * 0.25);
     u.fire = r.ticks >= p.react;
   }
+  u.run = port && !!n && !u.fire && (looseCore || Math.abs(p.x) > 25);
   const speed = n ? (u.fire ? [0.32, 0.51, 0.64][p.seed % 3] : 0.85) : 0;
   u.f = speed * Math.cos(walk - u.a);
   u.r = speed * Math.sin(walk - u.a);
@@ -248,7 +272,7 @@ export function think(r, p) {
     dx += weight * (d ? (p.x - other.x) / d : Math.cos(p.seed));
     dz += weight * (d ? (p.z - other.z) / d : Math.sin(p.seed));
   }
-  const scale = Math.max(1, Math.hypot(dx, dz) / (speed ? speed * 0.85 : 0.45));
+  const scale = Math.max(1, Math.hypot(dx, dz) / (speed ? speed * (port && !exit ? .48 : .85) : .45));
   u.f += (dx * Math.sin(u.a) - dz * Math.cos(u.a)) / scale;
   u.r += (dx * Math.cos(u.a) + dz * Math.sin(u.a)) / scale;
   p.stuck = p.x === p.lx && p.z === p.lz ? p.stuck + 1 : 0;
