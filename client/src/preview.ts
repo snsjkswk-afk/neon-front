@@ -33,20 +33,34 @@ export function preview(id) {
     .forEach((el: any) =>
       el.classList.toggle("active", el.dataset.act === "preview:" + id),
     );
-  let angle = 1.22,
-    tilt = 0.18,
-    last = null;
+  const initialYaw = 1.22, initialPitch = 0.18;
+  let angle = initialYaw, tilt = initialPitch;
+  let drag: { id: number; x: number; y: number } | null = null;
+  canvas.title = "拖动旋转 · 双击复位";
+  canvas.style.cursor = "grab";
   canvas.onpointerdown = (e) => {
-    last = [e.clientX, e.clientY];
+    if (drag || !e.isPrimary || e.button !== 0) return;
     canvas.setPointerCapture(e.pointerId);
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    canvas.style.cursor = "grabbing";
   };
   canvas.onpointermove = (e) => {
-    if (!last) return;
-    angle += (e.clientX - last[0]) * 0.013;
-    tilt += (e.clientY - last[1]) * 0.012;
-    last = [e.clientX, e.clientY];
+    if (!drag || drag.id !== e.pointerId) return;
+    angle += (e.clientX - drag.x) * 0.013;
+    tilt = T.MathUtils.clamp(tilt + (e.clientY - drag.y) * 0.012, -1.5, 1.5);
+    drag.x = e.clientX;
+    drag.y = e.clientY;
   };
-  canvas.onlostpointercapture = () => (last = null);
+  const release = (e: PointerEvent) => {
+    if (drag?.id !== e.pointerId) return;
+    drag = null;
+    canvas.style.cursor = "grab";
+  };
+  canvas.onpointerup = canvas.onpointercancel = canvas.onlostpointercapture = release;
+  canvas.ondblclick = () => {
+    angle = initialYaw;
+    tilt = initialPitch;
+  };
   cancelAnimationFrame(raf);
   let prev = 0;
   function draw(ms) {
