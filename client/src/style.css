@@ -329,6 +329,11 @@ p {
   padding: 8px 20px;
   font: 700 24px monospace;
 }
+#top em {
+  color: inherit;
+  font: bold 14px "Microsoft YaHei", sans-serif;
+  vertical-align: middle;
+}
 #top small {
   display: block;
   font-size: 13px;
@@ -718,17 +723,24 @@ tr.me {
   grid-template-columns: 1fr 1fr;
   gap: 5px;
 }
-.ally {
+.ally, .hostile {
   position: absolute;
   left: 0;
   top: 0;
-  font-size: 11px;
-  width: 60px;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 2px #021021);
+  padding-bottom: 12px;
+}
+.ally {
+  font-size: 13px;
+  width: 86px;
+  line-height: 20px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   text-align: center;
-  color: #cfffff;
+  color: #edffff;
+  background: linear-gradient(#052236eb 0 calc(100% - 12px),transparent 0);
 }
 .ally i {
   display: block;
@@ -736,6 +748,35 @@ tr.me {
   background: #5df8fa;
   border-radius: 3px;
 }
+.ally::after {
+  content: "";
+  position: absolute;
+  bottom: 2px;
+  left: calc(50% - 8px);
+  width: 16px;
+  height: 9px;
+  background: #5affff;
+  clip-path: polygon(0 0,50% 42%,100% 0,100% 50%,50% 100%,0 50%);
+}
+.ally.compact {
+  font-size: 0;
+  width: 20px;
+  line-height: 0;
+  background: none;
+}
+.ally.compact i { display: none; }
+.hostile { padding-bottom: 5px; }
+.hostile::after {
+  content: "";
+  display: block;
+  width: 8px;
+  height: 8px;
+  transform: rotate(45deg);
+  background: #58141b;
+  border: 3px solid #ff5336;
+  outline: 1px solid #ffede1;
+}
+.hostile.compact::after { width: 5px; height: 5px; border-width: 2px; }
 .hangar {
   text-align: center;
   background: radial-gradient(ellipse at 50% 65%, #26546d, #07162a 72%);

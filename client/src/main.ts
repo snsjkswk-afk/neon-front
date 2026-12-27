@@ -353,7 +353,12 @@ async function lock() {
     msg("点击游戏画面以启用鼠标控制");
   }
 }
-const team = (q) => (q.team ? "red" : "blue");
+// Preserve lobby team names; match colours are relative to the local player.
+const team = (q) => {
+  if (room.phase === "lobby") return q.team ? "red" : "blue";
+  if (room.mode === "FFA") return q === me ? "blue" : "red";
+  return q.team === me.team ? "blue" : "red";
+};
 const tag = (q) => (q.bot ? "[AI] " : "") + q.name;
 function lobby() {
   let host = uid === room.host;
@@ -460,7 +465,7 @@ function result() {
   popup(
     "end",
     (frame.w === -1 ? "平局　" : win ? "胜利　" : "战败　") +
-      (solo ? "自由混战" : frame.s.join("　:　")),
+      (solo ? "自由混战" : frame.s[me.team] + "　:　" + frame.s[1 - me.team]),
     `<div class="report"><div>本局排名<strong>#${rank().indexOf(me) + 1}</strong></div><div>有效伤害<strong>${me.damage}</strong></div><div>最高连击<strong>${me.best}</strong></div><div>${frame.object || room.mode === "HOT" || room.mode === "ZONE" ? "目标得分" : "助攻得分"}<strong>${frame.object || room.mode === "HOT" || room.mode === "ZONE" ? me.objective : me.assists * 40}</strong></div></div>` +
       (reward
         ? "<p class=blue>本局 +" +
@@ -1003,7 +1008,7 @@ socket.on("kill", (a, b, n) => {
   if (!p || !q) return;
   if (q === me) defeatedBy = p.name;
   line("feed", tag(p) + "　›　" + tag(q) + (n >= 2 ? "　×" + n : ""));
-  burst(q.x, q.y + 1, q.z, q.team ? 0xff6b40 : 0x44ffff, 36, p === me ? n : 0);
+  burst(q.x, q.y + 1, q.z, team(q) === "red" ? 0xff6b40 : 0x44ffff, 36, p === me ? n : 0);
   if (p === me) {
     finish(n, q.name);
     elimination(n);
@@ -1257,13 +1262,13 @@ function hud() {
   $("top").innerHTML =
     (room.mode === "FFA"
       ? me.kills + "　" + time
-      : '<span class="blue">' +
-        s[0] +
+      : '<span class="blue"><em>我方</em> ' +
+        s[me.team] +
         "</span>　" +
         time +
         '　<span class="red">' +
-        s[1] +
-        "</span>") +
+        s[1 - me.team] +
+        " <em>敌方</em></span>") +
     "<small>" +
     modes[room.mode] +
     (["TIME", "TRAIN"].includes(room.mode)
@@ -1276,7 +1281,7 @@ function hud() {
           .map(
             (v, i) =>
               '<span class="' +
-              (v < 0 ? "" : v ? "red" : "blue") +
+              (v < 0 ? "" : v === me.team ? "blue" : "red") +
               '">' +
               "ABC"[i] +
               Math.round((Math.abs(c[i]) * 4) / 3) +
@@ -1424,7 +1429,7 @@ function hud() {
       ctx.save();
       ctx.translate(p.x, p.z);
       ctx.rotate(p === me ? u.a : p.a);
-      ctx.fillStyle = p === me ? "white" : p.team ? "#ff6940" : "cyan";
+      ctx.fillStyle = p === me ? "white" : "cyan";
       ctx.beginPath();
       ctx.moveTo(0, -2);
       ctx.lineTo(1.25, 1);

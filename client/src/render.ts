@@ -140,9 +140,9 @@ function actor(p, team) {
   if (!cache.has(key)) cache.set(key, pilot(team, p.skin));
   const base = cache.get(key);
   const label = document.createElement("div");
-  label.className = "ally";
+  label.className = team ? "hostile" : "ally";
   label.hidden = true;
-  label.append(document.createTextNode(p.name), document.createElement("i"));
+  if (!team) label.append(document.createTextNode(p.name), document.createElement("i"));
   document.getElementById("hud").append(label);
   const rig = base.rig.clone(),
     [body, ...other] = rig.children;
@@ -298,7 +298,7 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
     if (
       home ||
       !ps.has(id) ||
-      a.key !== (r.mode === "FFA" ? 1 : ps.get(id).team) * 3 + ps.get(id).skin
+      a.key !== Number(r.mode === "FFA" || ps.get(id).team !== me.team) * 3 + ps.get(id).skin
     ) {
       a.label.remove();
       scene.remove(a.rig);
@@ -330,7 +330,7 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
     for (let p of ps.values()) {
       if (p === me || p.hp == null) continue;
       if (!actors.has(p.id))
-        actors.set(p.id, actor(p, r.mode === "FFA" ? 1 : p.team));
+        actors.set(p.id, actor(p, Number(r.mode === "FFA" || p.team !== me.team)));
       const a = actors.get(p.id),
         g = a.rig;
       g.visible = (!p.dead || p.dead > 79) && !p.off;
@@ -541,44 +541,36 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
   sparks.visible = !!n;
   sparks.instanceMatrix.needsUpdate = !!n;
   cam.updateProjectionMatrix();
-  stage(cam, t, home, !home && r?.map === "深夜", fr, r?.mode, r?.map, quality);
+  stage(cam, t, home, !home && r?.map === "深夜", fr, r?.mode, r?.map, quality, me?.team);
   if (!home) {
     cam.updateMatrixWorld();
+    const viewer = { x: cam.position.x, y: cam.position.y - 1.55, z: cam.position.z, map: r.map };
     for (const [id, a] of actors) {
       const p = ps.get(id),
         label = a.label;
       label.hidden = true;
-      if (
-        !p ||
-        p.dead ||
-        !a.rig.visible ||
-        r.mode === "FFA" ||
-        p.team !== me.team ||
-        a.low.visible
-      )
-        continue;
+      if (!p || p.dead || me.dead || !a.rig.visible) continue;
+      const hostile = a.key >= 3;
       projected.copy(a.rig.position);
-      projected.y += p.low ? 1.52 : 2.12;
+      // Test the rendered body, never the empty space above a wall.
+      projected.y += 1.46 * a.rig.scale.y;
       const d = projected.distanceTo(cam.position);
-      if (d < 2 || d > 25) continue;
+      if (d < 1.4 || d > (hostile ? 28 : 40)) continue;
       const dir = projected.clone().sub(cam.position).normalize().toArray();
-      if (
-        trace({ ...me, y: cam.position.y - (me.low ? 1 : 1.55) }, dir, [])
-          .dist <
-        d - 0.2
-      )
-        continue;
+      projected.y += 0.46 * a.rig.scale.y;
       projected.project(cam);
       if (
         projected.z < 0 ||
         projected.z > 1 ||
-        Math.abs(projected.x) > 0.92 ||
-        Math.abs(projected.y) > 0.82
+        Math.abs(projected.x) > 0.97 ||
+        Math.abs(projected.y) > 0.91 ||
+        trace(viewer, dir, []).dist < d
       )
         continue;
       label.hidden = false;
-      label.style.transform = `translate(${((projected.x + 1) * innerWidth) / 2 - 30}px,${((1 - projected.y) * innerHeight) / 2 - 18}px)`;
-      label.lastChild.style.width = p.hp + "%";
+      label.classList.toggle("compact", d > 14);
+      label.style.transform = `translate(${((projected.x + 1) * innerWidth) / 2}px,${((1 - projected.y) * innerHeight) / 2}px) translate(-50%,-100%)`;
+      if (!hostile) label.lastChild.style.width = p.hp + "%";
     }
   }
   contact.visible = contact.count > 0;

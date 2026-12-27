@@ -521,7 +521,7 @@ export function harbor(scene) {
     new T.PointsMaterial({ color: 0xffc875, size: 0.06 }),
   );
   scene.add(bits);
-  return (cam, t, home, night, state, zone, name, quality) => {
+  return (cam, t, home, night, state, zone, name, quality, myTeam = 0) => {
     if (quality === 3 && !reflection) {
       reflection = new Reflector(new T.PlaneGeometry(250, 250), {
         textureWidth: 512,
@@ -591,7 +591,8 @@ export function harbor(scene) {
         zone === "ZONE" ||
         (zone === "HOT" && hotspot(state?.t ?? 0).index === i);
       ring.material.color.set(
-        [mint, amber][state?.z[i]] || (zone === "HOT" ? 0xffce56 : 0xffffff),
+        state?.z[i] >= 0 ? (state.z[i] === myTeam ? mint : amber)
+          : (zone === "HOT" ? 0xffce56 : 0xffffff),
       );
       g.rotation.y = cam.rotation.y;
     });
