@@ -89,13 +89,14 @@ for (let i = 0; i < 16; i++) {
 for (const s of [-1, 1]) {
   put("rim", s * 42, 0, 0.45, 64, 3.5, -0.25);
   put("rim", 0, s * 32, 84, 0.45, s === 1 ? 0.82 : 3.4);
-  // Spawn sight breaks, market crossovers and seafront return lanes.
-  put(s < 0 ? "rose" : "honey", s * 29, 0, 5, 9, 5.6);
+  // The main exit is open at street level. The two market kiosks
+  // break the sightline between spawns further down the street.
+  put("gate", s * 26.5, -0.65, 4, 15.3, 1.1, 4.2);
   put("planter", s * 39.6, s * 9.8, 3, 1.65, 1.12);
   put("villa", s * 38, -18, 8, 13, 8.4);
   put(s < 0 ? "honey" : "rose", s * 37, 17, 10, 12, 6.8);
-  put("villa", s * 27, -10, 5, 3.4, 6.8);
-  put("villa", s * 27, 9, 5, 4, 6.8);
+  put("villa", s * 26.5, -10, 4, 3.4, 6.8);
+  put("villa", s * 26.5, 9, 4, 4, 6.8);
   put("kiosk", s * 11, s * 1.25, 3.7, 3.9, 2.65);
   put("crate", s * 17, s * 2, 3, 2, 1.3);
   put("stall", s * 20, 4.45, 4.4, 1.55, 1.08);

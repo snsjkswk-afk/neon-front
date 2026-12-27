@@ -264,7 +264,6 @@ function villa(o, b, detail) {
           j === 0,
         );
       const dx = x + s * (w / 2 + 0.05);
-      if (z === 0 && s * x > 0) continue;
       box(o, paint, dx, 1.31, z, 0.17, 2.62, 2);
       for (const j of [-1, 1]) {
         box(o, stone, dx, 1.34, z + j * 1.11, 0.31, 2.68, 0.23);
@@ -389,6 +388,24 @@ function floorTex() {
       c.lineTo(x + b.w - h * 0.62, z - h * 0.77);
       c.lineTo(x + b.w, z);
       c.fill();
+    }
+    // Ceramic inlays point straight through the gate from both courtyards.
+    for (const side of [-1, 1]) {
+      c.save();
+      c.scale(-side, 1);
+      for (const x of [-34, -32, -30, -28, -26]) {
+        c.beginPath();
+        c.moveTo(x - 0.4, -1.1);
+        c.lineTo(x + 0.35, 0);
+        c.lineTo(x - 0.4, 1.1);
+        c.lineWidth = 0.44;
+        c.strokeStyle = "#285969";
+        c.stroke();
+        c.lineWidth = 0.21;
+        c.strokeStyle = "#ffeba7";
+        c.stroke();
+      }
+      c.restore();
     }
   });
 }
@@ -679,6 +696,28 @@ export function buildPort(root, sign) {
       }
       continue;
     }
+    if (k === "gate") {
+      const s = Math.sign(x), edge = x + s * w / 2;
+      box(o, sand, x, y, z, w, h, d);
+      roof(o, x, y + h / 2, z, d + 0.4, w + 0.7, 0.34, true);
+      for (const side of [-1, 1]) {
+        box(o, wood, x + side * w / 2, y - 0.45, z, 0.18, 0.2, d);
+        const end = z + side * (d / 2 + 0.18);
+        box(o, stone, x, 2.1, end, w + 0.16, 4.2, 0.36);
+        box(o, brass, edge + s * 0.12, 2.9, end, 0.28, 0.7, 0.36, true);
+      }
+      const direction = s * pi / 2;
+      sign(o, "B   ↑   MERCATO", edge + s * 0.1, y, 0, 4.9, 0.84,
+        direction, "#fff2c5", "#19495a");
+      for (const side of [-1, 1]) {
+        const north = side < 0;
+        const label = north ? "A   教堂" : "C   码头";
+        sign(o, s !== side ? label + "   →" : "←   " + label,
+          edge + s * 0.1, y, side * 4.98, 3.5, 0.84, direction,
+          "#fff2c5", north ? "#98452a" : "#246269");
+      }
+      continue;
+    }
     if (["rose", "villa", "honey"].includes(k)) {
       villa(o, b, detail);
       continue;
@@ -870,34 +909,7 @@ export function buildPort(root, sign) {
     for (let i = 0; i < 6; i++)
       cypress(o, s * (11 + i * 4.8), 0, -33, 5 + (i % 3));
     for (const i of [-1, 1]) cypress(o, s * 43, 0, i * 9, 7);
-    // Painted faction-independent route signs on each spawn house.
     const a = (s * pi) / 2;
-    sign(
-      o,
-      "PORT  SOLÉ",
-      s * 31.59,
-      2.19,
-      0,
-      4.25,
-      1.01,
-      a,
-      "#ffebbd",
-      "#19495a",
-    );
-    sign(
-      o,
-      s < 0
-        ? "A   ‹   VILLA     /     MARE   ›   C"
-        : "C   ‹   MARE     /     VILLA   ›   A",
-      s * 31.6,
-      1.31,
-      0,
-      4.1,
-      0.59,
-      a,
-      "#493c30",
-      "#ffdb93",
-    );
     sign(
       o,
       "A    /    CAPPELLA",

@@ -19,7 +19,11 @@ function spawnPoint(r, p, preferred, opening) {
   for (let offset = 0; offset < 8; offset++) {
     const slot = (preferred + offset) % 8;
     const x = side * ((r.map === "日落" ? portSpawn : 28.2) + (slot % 2) * 1.6);
-    const z = [0, -2, 2, 3.7][slot >> 1];
+    // Keep every port row inside the open street, clear of the fruit
+    // stands. Mirror the outer row behind each side's own kiosk.
+    const z = r.map === "日落"
+      ? [0, -1.45, 1.45, side * 2.9][slot >> 1]
+      : [0, -2, 2, 3.7][slot >> 1];
     if (opening || r.mode === "TRAIN") return { x, z };
     let nearest = Infinity;
     for (const q of r.ps) {

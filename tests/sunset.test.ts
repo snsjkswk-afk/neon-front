@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { begin, step } from "../server/match.ts";
+import { begin, spawn, step } from "../server/match.ts";
 import { portRoute } from "../server/portNav.ts";
 import { move, trace } from "../shared/world.ts";
 import {
@@ -87,6 +87,38 @@ test("日落港湾 / 地下与楼上均可返回街道，集市楼梯直通酒�
   assert.equal(districtName(0, -3.2, 15), "地下酒窖");
   assert.equal(districtName(0, 3.6, 8), "钟楼瞭望台");
 });
+test("日落港湾 / 双方全部出生位开局和复活后只按前进即可穿过门廊", () => {
+  const r = open("TDM");
+  assert.equal(r.ps.length, 16);
+  for (const p of r.ps) {
+    for (const respawn of [false, true]) {
+      if (respawn) spawn(r, p);
+      const q = { ...p };
+      const from = [q.x, q.z];
+      // Use the actual initial facing, with no steering, dash or pathfinding.
+      for (let i = 0; i < 96; i++) {
+        const prev = Math.abs(q.x);
+        move(q, { a: q.a, f: 1, r: 0 }, 1 / 30);
+        assert.ok(Math.abs(q.x) < prev, from + " stopped at " + [q.x, q.z]);
+      }
+      assert.ok(Math.abs(q.x) < 21.6 && q.ground && q.y === 0);
+    }
+  }
+});
+
+test("日落港湾 / 门廊前可向两侧转入教堂街和海岸路", () => {
+  for (const p of open("TDM").ps) {
+    for (const direction of [-1, 1]) {
+      const q = { ...p };
+      const advance = (a) => move(q, { a, f: 1, r: 0 }, 1 / 30);
+      for (let i = 0; i < 55 && Math.abs(q.x) > 30.5; i++) advance(p.a);
+      for (let i = 0; i < 90 && q.z * direction < 12.7; i++)
+        advance(direction === 1 ? Math.PI : 0);
+      assert.ok(q.z * direction >= 12.7, [q.x, q.z].join());
+    }
+  }
+});
+
 test("日落港湾 / 开局对方所有出生位均有实墙阻断直射", () => {
   const r = open("TDM");
   for (const p of r.ps.filter((q) => !q.team))
