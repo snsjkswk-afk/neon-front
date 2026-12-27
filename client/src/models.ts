@@ -223,6 +223,47 @@ export function device(id, close = false) {
     }
   }
   if (close) {
+    // Recess the bore inside concentric shrouds, with a distinct muzzle per kit.
+    if (id !== 5) {
+      const front = [-0.49, -0.382, -0.605, -0.37, -0.232][id];
+      o.userData.muzzleZ = front;
+      const bore = [0.057, 0.047, 0.046, 0.085, 0.036][id];
+      const tube = (z, radius, length, color) => {
+        const m = box(o, color, 0, 0, z, 1, 1, 1);
+        m.geometry = new T.CylinderGeometry(radius, radius, length, 16);
+        m.rotation.x = Math.PI / 2;
+      };
+      const back = -len * 0.34;
+      tube((front + back) / 2, bore, back - front, dark);
+      tube(front + 0.039, bore * 1.16, 0.069, steel);
+      ring(front, bore, 0.009, black);
+      ring(front - 0.001, bore * 0.72, 0.004, c, true);
+      for (const s of [-1, 1]) {
+        b(black, s * bore * 1.13, 0, front + 0.041, 0.008, bore, 0.052);
+        for (let j = 0; j < 3; j++)
+          b(j ? steel : c, s * bore * 1.21, 0, front + 0.025 + j * 0.016,
+            0.006, bore * 0.73, 0.007, !j).rotation.x = 0.21;
+      }
+      // Trigger guard, paddle and grip base, visible during inspection.
+      const grip = end * 0.58;
+      b(dark, 0, -0.195, grip - 0.104, 0.036, 0.016, 0.134);
+      b(steel, 0, -0.15, grip - 0.167, 0.032, 0.097, 0.016).rotation.x = -0.29;
+      b(orange, 0, -0.142, grip - 0.09, 0.019, 0.048, 0.015).rotation.x = 0.27;
+      b(steel, 0, -0.281, grip + 0.029, 0.105, 0.026, 0.121);
+    }
+    // Chamfered housing around the live ammunition display.
+    for (const s of [-1, 1]) {
+      b(dark, s * w, 0.003, end + 0.021, 0.027, 0.13, 0.039);
+      b(shell, s * w, 0.007, end + 0.039, 0.018, 0.088, 0.009);
+      for (const y of [-0.042, 0.055]) {
+        const bolt = box(o, black, s * w, y, end + 0.045, 1, 1, 1);
+        bolt.geometry = new T.CylinderGeometry(0.007, 0.007, 0.006, 6);
+        bolt.rotation.x = Math.PI / 2;
+        b(steel, s * w, y, end + 0.049, 0.008, 0.002, 0.002).rotation.z = s * 0.7;
+      }
+      b(black, s * w * 0.7, -0.048, end + 0.023, 0.036, 0.017, 0.009);
+      b(c, s * w * 0.7, -0.048, end + 0.029, 0.023, 0.004, 0.004, true);
+    }
     // Recessed top rail and segmented receiver. Batch with the static gun shell.
     forged(
       "rail",
@@ -295,6 +336,13 @@ export function device(id, close = false) {
           s * 0.28;
       }
       b(dark, 0, 0.182, 0.044, 0.092, 0.01, 0.067);
+      const lens = new T.Mesh(
+        new T.PlaneGeometry(0.078, 0.056),
+        new T.MeshBasicMaterial({ color: 0x5edfff, transparent: true, opacity: 0.18, depthWrite: false }),
+      );
+      lens.position.set(0, 0.146, 0.057);
+      o.add(lens);
+      b(c, 0, 0.181, 0.079, 0.026, 0.003, 0.003, true);
     }
   }
   b(steel, 0, 0, end, w * 1.95, 0.14, 0.036);
@@ -533,43 +581,27 @@ export function pilot(team, skin = 0, hero = false) {
       0,
       true,
     ).rotation.z = -s * 0.32;
-    forged(
-      "rail",
-      body,
-      shell,
-      s * 0.306,
-      1.112,
-      -0.219,
-      0.187,
-      0.178,
-      0.38,
-    ).rotation.y = s * 0.34;
-    forged(
-      "rail",
-      body,
-      accent,
-      s * 0.277,
-      1.122,
-      -0.326,
-      0.193,
-      0.186,
-      0.079,
-    ).rotation.y = s * 0.34;
-    const palmX = hero ? s * 0.188 : s === 1 ? 0.178 : 0.036;
-    const palmZ = hero ? -0.468 : s === 1 ? -0.401 : -0.657;
+    const palmX = hero ? s * 0.188 : s === 1 ? 0.16 : 0.038;
+    const palmZ = hero ? -0.468 : s === 1 ? -0.393 : -0.666;
+    const elbow = new T.Vector3(s * 0.355, 1.045, -0.071);
+    const grip = new T.Vector3(palmX, 1.068, palmZ);
+    const length = elbow.distanceTo(grip);
+    const tilt = new T.Quaternion().setFromUnitVectors(
+      new T.Vector3(0, 1, 0), grip.clone().sub(elbow).normalize(),
+    );
+    // Place the gauntlet and cuff on the same elbow-to-palm line.
+    forged("guard", body, dark, elbow.x, elbow.y, elbow.z, 0.211, 0.197, 0.218);
+    for (const [at, span, width, color, glow] of [
+      [0.5, 0.96, 0.153, black, false],
+      [0.4, 0.57, 0.191, shell, false],
+      [0.68, 0.12, 0.187, accent, false],
+      [0.77, 0.05, 0.166, cyan, true],
+    ] as const) {
+      const v = elbow.clone().lerp(grip, at);
+      forged("guard", body, color, v.x, v.y, v.z, width, length * span, width, glow)
+        .quaternion.copy(tilt);
+    }
     forged("guard", body, black, palmX, 1.068, palmZ, 0.171, 0.169, 0.183);
-    if (!hero && s < 0)
-      forged(
-        "rail",
-        body,
-        steel,
-        -0.096,
-        1.055,
-        -0.493,
-        0.143,
-        0.143,
-        0.413,
-      ).rotation.y = -0.74;
     for (let j = 0; j < 3; j++)
       plate(
         steel,

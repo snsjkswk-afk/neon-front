@@ -255,7 +255,7 @@ export function flash(p, id, rays, self) {
     let m = beamPool[ptr++ % beamPool.length],
       a = self
         ? hand[id].visible
-          ? cam.localToWorld(hand[id].localToWorld(new T.Vector3(0, 0, -0.36)))
+          ? cam.localToWorld(hand[id].localToWorld(new T.Vector3(0, 0, hand[id].userData.muzzleZ)))
           : cam.localToWorld(new T.Vector3(0, -0.06, -0.7))
         : new T.Vector3(p.x, eye(p) - 0.3, p.z),
       b = new T.Vector3(x, y, z);
@@ -482,21 +482,21 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
     const breath = opts.bob ? 0.004 * Math.sin(t * 2.9 * rhythm) : 0;
     const sprint = u.run && moving && !zoom && !u.fire ? 0.095 * rhythm : 0;
     m.position.set(
-      (0.259 + sway) * (1 - aim) - inspect * 0.22,
-      -0.193 +
+      (0.243 + sway) * (1 - aim) - inspect * 0.21,
+      -0.186 +
         breath -
         sprint +
-        inspect * 0.124 +
-        aim * 0.04 -
+        inspect * 0.106 +
+        aim * (id === 0 ? 0.065 : 0.033) -
         drop * 0.095 -
         swap +
         sway * (1 - aim) -
         (rushing ? 0.05 : 0),
-      -0.671 - inspect * 0.16 - aim * 0.08 + (me.flash || 0) * 0.42,
+      -0.757 - inspect * 0.062 - aim * 0.015 + (me.flash || 0) * 0.42,
     );
     m.scale.setScalar(0.82 + 0.003 * (me.charge || 0));
     m.rotation.set(
-      (me.flash || 0) - drop * 0.44 + 0.067 * (1 - aim),
+      (me.flash || 0) - drop * 0.44 + 0.038 * (1 - aim),
       0.275 * (1 - aim) +
         drop * [0.41, -0.23, 0.27, 0.62, 0.32, -0.51][id] +
         inspect * [1.04, 1.18, 0.94, 1.24, 1.14, 0.73][id],
@@ -505,6 +505,8 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
         sway * 1.4 +
         inspect * (phase - 0.5) * [1.9, -2.3, 1.4, 2.2, -1.9, 3.8][id],
     );
+    m.updateMatrix();
+    for (const pose of m.userData.arms) pose();
     me.flash = Math.max(0, (me.flash || 0) - dt);
   }
   for (const m of shock)

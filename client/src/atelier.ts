@@ -1,4 +1,5 @@
 import * as T from "three";
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { gear } from "../../shared/world.ts";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
@@ -26,6 +27,9 @@ const metal = new T.MeshStandardMaterial({
   metalness: 0.48,
   roughness: 0.32,
 });
+const ceramic = new T.MeshStandardMaterial({ color: 0xc1d2df, roughness: 0.38 });
+const rubber = new T.MeshStandardMaterial({ color: 0x101c2b, roughness: 0.86 });
+const signal = new T.MeshBasicMaterial({ color: 0x53ffed });
 const shapes = [
   [
     [-0.31, -0.03],
@@ -102,50 +106,80 @@ function glove(parent, x, y, z, side) {
     const mid = from.lerp(to, 0.5);
     geo.translate(mid.x, mid.y, mid.z);
     if (!groups.has(mat)) groups.set(mat, []);
-    groups.get(mat).push(geo);
+    groups.get(mat).push(geo.toNonIndexed());
   }
-  const s = side;
-  const axis = new T.Vector3(s * 0.2, -0.32, 0.37).normalize();
-  for (const k of [0, 0.024, 0.045]) {
-    const ring = mesh(
-      parent,
-      new T.CylinderGeometry(0.099, 0.099, 0.015, 18),
-      k === 0.024 ? new T.MeshBasicMaterial({ color: 0x4bdcd7 }) : metal,
-      x + s * 0.048 + axis.x * k,
-      y - 0.142 + axis.y * k,
-      z + 0.107 + axis.z * k,
-    );
-    ring.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), axis);
+  // Build the wrist and elbow in one local frame so the cuffs follow the grip.
+  const s = side, support = s < 0;
+  const wrist = new T.Vector3(s * 0.025, -0.066, 0.053);
+  const axis = new T.Vector3(s * (support ? 0.56 : 0.42), -0.56, 0.72).normalize();
+  const basis = new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), axis);
+  function add(mat, geo, at, rotation = new T.Quaternion()) {
+    geo.applyQuaternion(rotation);
+    geo.translate(at.x, at.y, at.z);
+    if (!groups.has(mat)) groups.set(mat, []);
+    groups.get(mat).push(geo.index ? geo.toNonIndexed() : geo);
   }
-  pad(textile, [0, -0.04, 0], [s * 0.018, -0.095, 0.048], 0.073);
-  pad(textile, [s * 0.02, -0.1, 0.05], [s * 0.26, -0.81, 0.57], 0.085);
-  pad(metal, [s * 0.045, -0.136, 0.097], [s * 0.14, -0.305, 0.29], 0.096);
-  pad(textile, [s * 0.062, -0.135, 0.117], [s * 0.14, -0.25, 0.263], 0.09);
-  for (let i = 0; i < 3; i++) {
-    const p = 0.054 + i * 0.027;
-    pad(
-      metal,
-      [s * p, -0.15 - i * 0.049, 0.164 + i * 0.053],
-      [s * (p + 0.008), -0.159 - i * 0.049, 0.179 + i * 0.053],
-      0.092,
-    );
+  function cuff(mat, t, length, r1, r2) {
+    const geo = new T.CylinderGeometry(r2, r1, length, 12).scale(1, 1, 0.87);
+    add(mat, geo, wrist.clone().addScaledVector(axis, t), basis);
   }
-  pad(metal, [-s * 0.008, -0.06, 0.039], [-s * 0.04, 0.022, 0.09], 0.032);
-  for (let j = 0; j < 4; j++) {
-    const b = 0.064 - j * 0.041;
-    const a = s < 0 ? [0, 0.003, b] : [0, 0.038 - j * 0.041, -0.027];
-    const tip =
-      s < 0
-        ? [-s * 0.039, 0.038 - Math.abs(1.5 - j) * 0.009, b]
-        : [-0.058, 0.038 - j * 0.041, -0.066];
-    pad(textile, a, tip, 0.022);
-    pad(metal, a, [a[0] + s * 0.007, a[1] + 0.004, a[2]], 0.019);
-    pad(
-      textile,
-      tip,
-      [tip[0] - s * 0.039, tip[1] - 0.01, tip[2] + (s > 0 ? 0.009 : 0)],
-      0.019,
-    );
+  cuff(textile, 0.57, 1.17, 0.059, 0.13);
+  cuff(rubber, 0.073, 0.066, 0.077, 0.084);
+  cuff(metal, 0.05, 0.013, 0.079, 0.08);
+  cuff(signal, 0.079, 0.012, 0.083, 0.084);
+  cuff(metal, 0.175, 0.136, 0.082, 0.098);
+  cuff(ceramic, 0.189, 0.087, 0.092, 0.1);
+  cuff(rubber, 0.219, 0.006, 0.101, 0.101);
+  cuff(rubber, 0.249, 0.03, 0.1, 0.098);
+  cuff(metal, 0.346, 0.153, 0.099, 0.114);
+  for (let i = 0; i < 4; i++)
+    cuff(rubber, 0.29 + i * 0.03, 0.01, 0.104 + i * 0.003, 0.106 + i * 0.003);
+  // Raised dorsal insert, aligned with the exposed side of the bracer.
+  for (const [mat, width, length, height] of [
+    [rubber, 0.081, 0.156, -0.082],
+    [metal, 0.068, 0.142, -0.091],
+    [signal, 0.015, 0.086, -0.1],
+  ] as const) {
+    const local = new T.Vector3(0, 0.181, height).applyQuaternion(basis);
+    add(mat, new RoundedBoxGeometry(width, length, 0.016, 1, 0.006), local.add(wrist), basis);
+  }
+  const forearm = new T.Group();
+  forearm.position.set(x, y, z).add(wrist);
+  parent.add(forearm);
+  for (const [mat, geos] of groups)
+    mesh(forearm, mergeGeometries(geos), mat, -wrist.x, -wrist.y, -wrist.z);
+  groups.clear();
+  // Keep the elbow below the viewport even when the weapon rolls for inspection.
+  const elbow = new T.Vector3(s * 0.46, -0.68, -0.24);
+  const direction = new T.Vector3(), inverse = new T.Matrix4();
+  (parent.userData.arms ??= []).push(() => {
+    inverse.copy(parent.matrix).invert();
+    direction.copy(elbow).applyMatrix4(inverse).sub(forearm.position).normalize();
+    forearm.quaternion.setFromUnitVectors(axis, direction);
+  });
+  const block = (mat, x, y, z, w, h, d, tilt = 0) =>
+    add(mat, new RoundedBoxGeometry(w, h, d, 2, 0.012).rotateX(tilt), new T.Vector3(x,y,z));
+  block(textile, 0, -0.033, 0.012, 0.098, 0.135, 0.143, -0.29);
+  block(rubber, s * 0.048, -0.024, 0.013, 0.028, 0.091, 0.12, -0.29);
+  block(metal, s * 0.058, -0.016, 0.008, 0.018, 0.059, 0.093, -0.29);
+  // Opposed thumbs. The support hand curls under the fore-end.
+  if (support) {
+    pad(textile, [-0.016, -0.036, 0.055], [-0.01, 0.055, 0.042], 0.029);
+    pad(rubber, [-0.01, 0.055, 0.042], [0.002, 0.073, -0.037], 0.024);
+    block(metal, -0.028, 0.062, 0.006, 0.012, 0.027, 0.057, 0.2);
+  } else {
+    pad(textile, [0, -0.033, 0.051], [-0.075, 0.018, 0.073], 0.026);
+    pad(rubber, [-0.075, 0.018, 0.073], [-0.122, 0.01, 0.023], 0.022);
+  }
+  for (let i = 0; i < 4; i++) {
+    const z = 0.055 - i * 0.037, y = 0.014 - i * 0.034;
+    const joint = support ? [0.039, -0.063, z] : [-0.006, y, -0.045];
+    const bend = support ? [0.119, -0.056, z] : [-0.066, y, i ? -0.058 : -0.1];
+    const tip = support ? [0.145, -0.008, z] : [-0.11, y, -0.027];
+    pad(textile, joint, bend, 0.018);
+    pad(rubber, bend, tip, 0.016);
+    if (support) block(metal, -0.041, -0.058, z, 0.029, 0.044, 0.029);
+    else block(metal, 0.008, y, -0.052, 0.045, 0.024, 0.024);
   }
   for (const [mat, geos] of groups)
     mesh(parent, mergeGeometries(geos), mat, x, y, z);
@@ -327,8 +361,8 @@ export function dress(o, id, w, end, len, close) {
     end + 0.032,
   );
   if (close !== "preview") {
-    glove(o, -w - 0.06, -0.098, -len * 0.26, -1);
-    glove(o, 0.063, -0.159, end * 0.58, 1);
+    glove(o, -w - 0.082, -0.091, -len * 0.32, -1);
+    glove(o, 0.065, -0.146, end * 0.58, 1);
   }
   let old = "";
   o.userData.update = (t, value, level, drop) => {
