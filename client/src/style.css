@@ -323,6 +323,19 @@ p {
   background: #06162ccc;
   border: 1px solid #98faff88;
 }
+#place {
+  position: absolute;
+  left: 24px;
+  top: calc(28px + min(13.42vw, 164px));
+  width: min(19vw, 232px);
+  font-size: clamp(11px, 1.03vw, 14px);
+  font-weight: 700;
+  text-align: center;
+  line-height: 1.95;
+  color: #fff0c9;
+  background: #071629e8;
+  border-bottom: 2px solid #ffba73;
+}
 #top {
   top: 18px;
   background: #031026de;

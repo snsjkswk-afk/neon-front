@@ -7,10 +7,12 @@ import {
   move,
   padsFor,
   layout,
-  zones,
+  zonesFor,
+  bounds,
   clamp,
   hotspot,
 } from "../../shared/world.ts";
+import { districtName, escortZ } from "../../shared/sunset.ts";
 import { adapt, render, flash, burst, resize, renderer, mouse } from "./render";
 import { preview } from "./preview";
 import { audio, tone, melody, sound, elimination, silence } from "./audio";
@@ -212,7 +214,8 @@ function feedback(now) {
   if (!call || me.dead) return;
   const dx = call.x - me.x,
     dz = call.z - me.z,
-    d = Math.hypot(dx, dz);
+    dy = room.map === "日落" ? (call.y ?? 0) - me.y : 0,
+    d = Math.hypot(dx, dy, dz);
   const arrow = rally.querySelector("b");
   arrow.style.transform = `rotate(${Math.atan2(dx, -dz) - u.a}rad)`;
   const glyph = d < 2 ? "✓" : "↑";
@@ -221,6 +224,7 @@ function feedback(now) {
   const label =
     (d < 2 ? "已到达" : "集合 " + Math.round(d) + " m") +
     " · " +
+    (dy > 2 ? "上层 · " : dy < -2 ? "下层 · " : "") +
     Math.ceil((call.until - frame.t) / 30) +
     "s";
   if (rally.lastChild.textContent !== label)
@@ -366,7 +370,7 @@ function lobby() {
     "lobby",
     "房间　" + room.code,
     "<p>地图 · " +
-      room.map +
+      (room.map === "日落" ? "日落港湾" : room.map) +
       "　 /　" +
       modes[room.mode] +
       "　 /　" +
@@ -596,7 +600,7 @@ document.addEventListener("click", async (e) => {
         "modes",
         "选择模式",
         select("quickmap", "新建对局地图", [
-          ["日落", "霓虹港湾 · 日落"],
+          ["日落", "日落港湾 · 海岸小镇"],
           ["深夜", "霓虹港湾 · 深夜"],
           ["天际都市", "天际都市"],
           ["极地基地", "极地研究基地"],
@@ -642,7 +646,7 @@ document.addEventListener("click", async (e) => {
         "create",
         "创建房间",
         select("map", "地图", [
-          ["日落", "霓虹港湾 · 日落"],
+          ["日落", "日落港湾 · 海岸小镇"],
           ["天际都市", "天际都市"],
           ["极地基地", "极地研究基地"],
           ["深夜", "深夜"],
@@ -843,7 +847,7 @@ socket.on("rooms", (rows) =>
           "　" +
           modes[m] +
           " · " +
-          map +
+          (map === "日落" ? "日落港湾" : map) +
           "　" +
           n +
           "/16 " +
@@ -1240,16 +1244,18 @@ function hud() {
       ? Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0")
       : "加时";
   const zone = room.mode === "ZONE";
+  const zones = zonesFor(room.map);
+  const port = room.map === "日落";
   const hot = room.mode === "HOT" ? hotspot(t) : null;
   let objective = "";
   if (frame.object) {
     const o = frame.object;
-    objective = `<br><span class="objective">${frame.contested ? "争夺中" : o.team < 0 ? "靠近目标" : o.team === me.team ? "我方控制" : "对方控制"} · ${Math.round(Math.hypot(o.x - me.x, o.z - me.z))} m</span>`;
+    objective = `<br><span class="objective">${frame.contested ? "争夺中" : o.team < 0 ? "靠近目标" : o.team === me.team ? "我方控制" : "对方控制"} · ${Math.round(Math.hypot(o.x - me.x, o.z - me.z, port ? (o.y ?? 0) - me.y : 0))} m</span>`;
   }
   if (hot) {
     const i = hot.index,
       [x, d] = zones[i];
-    const distance = Math.round(Math.hypot(me.x - x, me.z - d));
+    const distance = Math.round(Math.hypot(me.x - x, me.z - d, port ? me.y : 0));
     const state = frame.contested
       ? "争夺中"
       : z[i] < 0
@@ -1366,8 +1372,30 @@ function hud() {
   ctx.clearRect(0, 0, 204, 144);
   ctx.save();
   ctx.translate(102, 72);
-  ctx.scale(3, 3);
+  const ext = bounds(room.map);
+  const scale = Math.min(102 / ext.x, 72 / ext.z);
+  ctx.scale(scale, scale);
+  $("place").hidden = !port;
+  const slice = me.y > 2.8 ? 4.35 : me.y < -0.45 ? -1.7 : 0.85;
+  if (port) {
+    const name = "日落港湾　/　" + districtName(me.x, me.y, me.z);
+    if ($("place").textContent !== name) $("place").textContent = name;
+    ctx.fillStyle = "#7cb6ce24";
+    if (slice < 0) {
+      ctx.fillRect(-24, 12, 48, 6);
+      ctx.fillRect(4, 4, 4, 8);
+    } else ctx.fillRect(-42, -32, 84, 64);
+  }
   for (const b of layout(room.map)) {
+    if (port) {
+      const stairs = b.k === "step";
+      if (stairs) {
+        if (slice !== 0.85 && (b.y < -1) !== (slice < 0)) continue;
+      } else if (b.y - b.h / 2 > slice || b.y + b.h / 2 < slice) continue;
+      ctx.fillStyle = stairs ? "#73e5d6a0" : b.h < 1.6 ? "#92acb877" : "#7391a9";
+      ctx.fillRect(b.x - b.w / 2, b.z - b.d / 2, b.w, b.d);
+      continue;
+    }
     if (b.k === "slab" || b.k === "roof" || b.k === "canopy" ||
         (b.y - b.h/2 >= 2 && b.k !== "bridge" && b.k !== "platform")) continue;
     ctx.fillStyle =
@@ -1379,6 +1407,13 @@ function hud() {
     ctx.fillRect(b.x - b.w / 2, b.z - b.d / 2, b.w, b.d);
   }
   ctx.fillStyle = "#7cffdf";
+  if (port && room.mode === "ESCORT") {
+    ctx.strokeStyle = "#ffe99baa";
+    ctx.lineWidth = .75;
+    ctx.beginPath();
+    for (let x = -23; x <= 23; x++) ctx.lineTo(x, escortZ(x));
+    ctx.stroke();
+  }
   for (const [x, z] of padsFor(room.map))
     ctx.fillRect(x - 0.65, z - 0.65, 1.3, 1.3);
   if (frame.object) {
@@ -1402,9 +1437,9 @@ function hud() {
     ctx.font = "bold 4px Arial";
     ctx.fillText("ABC"[hot.index], x - 1.5, z - 4);
   }
-  if (zone) {
+  if (zone || (port && !hot && slice >= 0)) {
     ctx.fillStyle = "white";
-    ctx.font = "bold 4px Arial";
+    ctx.font = port ? "bold 5px Arial" : "bold 4px Arial";
     zones.forEach(([x, z], i) => ctx.fillText("ABC"[i], x - 1, z + 1));
   }
   if (call) {
@@ -1429,11 +1464,22 @@ function hud() {
       ctx.save();
       ctx.translate(p.x, p.z);
       ctx.rotate(p === me ? u.a : p.a);
+      if (port) {
+        if (Math.abs(p.y - me.y) > 2.6) ctx.globalAlpha = 0.52;
+        const size = p === me ? 1.8 : 1.2;
+        ctx.scale(size, size);
+      }
       ctx.fillStyle = p === me ? "white" : "cyan";
       ctx.beginPath();
       ctx.moveTo(0, -2);
       ctx.lineTo(1.25, 1);
       ctx.lineTo(-1.25, 1);
+      if (port && p === me) {
+        ctx.closePath();
+        ctx.lineWidth = 0.65;
+        ctx.strokeStyle = "#061529";
+        ctx.stroke();
+      }
       ctx.fill();
       ctx.restore();
     }

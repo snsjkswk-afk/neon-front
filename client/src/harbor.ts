@@ -1,7 +1,8 @@
 import { freight, skyline } from "./facades";
 import * as T from "three";
 import { Reflector } from "three/addons/objects/Reflector.js";
-import { pads, padsFor, layout, zones, hotspot } from "../../shared/world.ts";
+import { pads, padsFor, layout, zones, zonesFor, hotspot } from "../../shared/world.ts";
+import { buildPort } from "./port";
 import { box, group, bake } from "./models";
 import { landmark, dockLights } from "./landmarks";
 import { structure, scenery, deck } from "./structures";
@@ -45,23 +46,28 @@ export function harbor(scene) {
     new T.ShaderMaterial({
       side: T.BackSide,
       depthWrite: false,
-      uniforms: { time: { value: 0 }, night: { value: 0 } },
+      uniforms: { time: { value: 0 }, night: { value: 0 }, port: { value: 0 } },
       vertexShader:
         "varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
-      fragmentShader: `varying vec3 v;uniform float time,night;
+      fragmentShader: `varying vec3 v;uniform float time,night,port;
  void main(){
  vec3 d=normalize(v);
  float y=d.y;
- float s=distance(normalize(vec3(.46,.145,-1.)),d);
+ float s=distance(normalize(mix(vec3(.46,.145,-1.),vec3(.34,.16,1.),min(1.,port))),d);
  vec3 col=mix(vec3(1.,.57,.32),vec3(.315,.40,.66),smoothstep(-.1,.26,y));
  col=mix(col,vec3(.035,.14,.31),smoothstep(.14,.55,y));
- col+=vec3(.78,.35,.04)*exp(-s*5.);
+ if(port>.5){
+   col=mix(vec3(1.,.59,.29),vec3(.78,.39,.41),smoothstep(-.04,.22,y));
+   col=mix(col,vec3(.09,.25,.47),smoothstep(.03,.65,y));
+   col+=vec3(.38,.22,.07)*exp(-s*5.);
+ }else col+=vec3(.78,.35,.04)*exp(-s*5.);
  float band = y + .017*sin(8.*d.x+time*.02)+.008*sin(19.*d.z);
  float clouds = smoothstep(.35,.94,sin(53.*band+1.4*sin(5.*d.x))* .54+.46);
  col+=vec3(.19,.105,.082)*clouds*smoothstep(.03,.17,y)*(1.-smoothstep(.22,.49,y));
  col+=vec3(.18,.08,.025)*exp(-abs(y-.035)*14.);
  col=mix(col,col*vec3(.085,.18,.37),night);
- if(s<.105&&(y>.137||fract(y*91.)>.25))col=mix(vec3(1.,.94,.68),vec3(.48,.9,1.),night);
+ if(s<.105&&(port>.5||y>.137||fract(y*91.)>.25))col=mix(vec3(1.,.94,.68),vec3(.48,.9,1.),night);
+ if(port>1.5)col=pow(max(vec3(0.),col),vec3(2.2));
  gl_FragColor=vec4(col,1.);
  }`,
     }),
@@ -154,6 +160,7 @@ export function harbor(scene) {
       ice = name === "极地基地";
     const dock = name === "深夜";
     const vehicle = group(map);
+    if (name === "日落") return { map, vehicle, detail: buildPort(map, sign) };
     if (city) {
       const skylineBlocks: T.BoxGeometry[] = [];
       for (let s of [-1, 1])
@@ -534,7 +541,7 @@ export function harbor(scene) {
       scene.add(reflection);
     }
     if (reflection)
-      reflection.visible = quality === 3 && !home && name !== "天际都市";
+      reflection.visible = quality === 3 && !home && name !== "天际都市" && name !== "日落";
 
     const ice = name === "极地基地",
       city = name === "天际都市";
@@ -542,18 +549,20 @@ export function harbor(scene) {
     padsFor(name).forEach(([x, z], i) =>
       launchers[i].position.set(x, 0.036, z),
     );
-    if (!districts.has(id)) districts.set(id, build(name));
+    const port = !home && id === "日落";
+    if (!home && !districts.has(id)) districts.set(id, build(id));
     for (const [k, d] of districts) d.map.visible = k === id && !home;
-    const v = districts.get(id).vehicle;
-    v.position.set(
+    const active = districts.get(id);
+    if (port) active.detail(cam.position, quality);
+    active?.vehicle.position.set(
       city ? ((t * 9) % 112) - 56 : ((t * 6) % 164) - 104,
       city ? 8.04 : 1.25,
       city ? -26 : 28,
     );
     sea.visible = !city;
-    town.visible = !ice;
-    sun.color.set(ice ? 0xc5ecff : city ? 0xfbb2ef : 0xffd4a3);
-    rotors.forEach((o) => (o.visible = !ice && !city && !night));
+    town.visible = !ice && !port;
+    sun.color.set(port ? 0xffca8a : ice ? 0xc5ecff : city ? 0xfbb2ef : 0xffd4a3);
+    rotors.forEach((o) => (o.visible = !port && !ice && !city && !night));
     bits.material.size = ice ? 0.125 : 0.048;
     bits.material.color.set(ice ? 0xffffff : 0xffc875);
     if (ice) {
@@ -566,7 +575,7 @@ export function harbor(scene) {
     if (relic.visible) {
       relic.position.set(
         state.object.x,
-        2.15 + Math.sin(t * 3) * 0.13,
+        (state.object.y ?? 0) + 2.15 + Math.sin(t * 3) * 0.13,
         state.object.z,
       );
       relic.rotation.set(0.4, t * 1.8, 0.4);
@@ -578,15 +587,19 @@ export function harbor(scene) {
     sky.position.copy(cam.position);
     sky.material.uniforms.time.value = t;
     sky.material.uniforms.night.value = +night;
-    sun.intensity = night ? 0.74 : 2.65 + 0.15 * Math.sin(t * 0.4);
-    hemi.intensity = night ? 1.06 : 1.45;
+    sky.material.uniforms.port.value = port ? (quality >= 2 ? 2 : 1) : 0;
+    sun.position.set(24, port ? 31 : 40, port ? 30 : -30);
+    sun.intensity = port ? 2.05 : night ? 0.74 : 2.65 + 0.15 * Math.sin(t * 0.4);
+    hemi.intensity = port ? 1.08 : night ? 1.06 : 1.45;
     scene.fog ??= new T.FogExp2();
-    scene.fog.color.set(ice ? 0xd5f0ff : night ? 0x253258 : 0xa190ab);
+    scene.fog.color.set(port ? 0xf3ba98 : ice ? 0xd5f0ff : night ? 0x253258 : 0xa190ab);
     scene.fog.density = ice ? 0.019 : night ? 0.011 : 0.012;
     bits.position.y = Math.sin(t * 0.33) * 2;
     bits.rotation.y = t * 0.016;
     rotors.forEach((o) => (o.rotation.z = t * 0.36));
     points.forEach(({ g, ring }, i) => {
+      const [x,z] = zonesFor(name)[i];
+      g.position.set(x,.05,z);
       g.visible =
         zone === "ZONE" ||
         (zone === "HOT" && hotspot(state?.t ?? 0).index === i);
