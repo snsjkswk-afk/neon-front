@@ -625,11 +625,21 @@ tr.me {
   );
   mask: radial-gradient(circle closest-side, transparent 89%, black 91%);
 }
-#hud.critical:before {
+/* Dim the view under the scope and HUD, keeping the centre readable. */
+#hud::before {
   content: "";
   position: absolute;
   inset: 0;
-  box-shadow: inset 0 0 12vh #b62e245a;
+  z-index: -2;
+  background: radial-gradient(
+    ellipse closest-side,
+    #05081030 12%,
+    #12091246 58%,
+    #20090d94 100%,
+    #10060bbf 140%
+  );
+  opacity: var(--injury, 0);
+  transition: opacity 240ms ease-out;
 }
 .critical #health i {
   background: #ff7659;
@@ -736,60 +746,6 @@ tr.me {
   grid-template-columns: 1fr 1fr;
   gap: 5px;
 }
-.ally, .hostile {
-  position: absolute;
-  left: 0;
-  top: 0;
-  pointer-events: none;
-  filter: drop-shadow(0 1px 2px #021021);
-  padding-bottom: 12px;
-}
-.ally {
-  font-size: 13px;
-  width: 86px;
-  line-height: 20px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  text-align: center;
-  color: #edffff;
-  background: linear-gradient(#052236eb 0 calc(100% - 12px),transparent 0);
-}
-.ally i {
-  display: block;
-  height: 3px;
-  background: #5df8fa;
-  border-radius: 3px;
-}
-.ally::after {
-  content: "";
-  position: absolute;
-  bottom: 2px;
-  left: calc(50% - 8px);
-  width: 16px;
-  height: 9px;
-  background: #5affff;
-  clip-path: polygon(0 0,50% 42%,100% 0,100% 50%,50% 100%,0 50%);
-}
-.ally.compact {
-  font-size: 0;
-  width: 20px;
-  line-height: 0;
-  background: none;
-}
-.ally.compact i { display: none; }
-.hostile { padding-bottom: 5px; }
-.hostile::after {
-  content: "";
-  display: block;
-  width: 8px;
-  height: 8px;
-  transform: rotate(45deg);
-  background: #58141b;
-  border: 3px solid #ff5336;
-  outline: 1px solid #ffede1;
-}
-.hostile.compact::after { width: 5px; height: 5px; border-width: 2px; }
 .hangar {
   text-align: center;
   background: radial-gradient(ellipse at 50% 65%, #26546d, #07162a 72%);

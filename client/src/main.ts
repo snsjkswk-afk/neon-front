@@ -14,6 +14,7 @@ import {
 } from "../../shared/world.ts";
 import { drawPortRadar } from "./portRadar";
 import { districtName, escortZ } from "../../shared/sunset.ts";
+import { characterNames } from "./nameplates";
 import { adapt, render, flash, burst, resize, renderer, mouse } from "./render";
 import { preview } from "./preview";
 import { audio, tone, melody, sound, elimination, silence } from "./audio";
@@ -145,7 +146,7 @@ const save = () => {
   lobbyScene();
   localStorage.nf = JSON.stringify(opts);
   $("skinNo").textContent = opts.skin + 1;
-  $("heroName").textContent = ["霜降", "赤潮", "暮影"][opts.skin];
+  $("heroName").textContent = characterNames[opts.skin];
   $("kitName").textContent = " / " + gear[opts.kit][0];
 };
 $("name").value = opts.name;
@@ -758,7 +759,7 @@ document.addEventListener("click", async (e) => {
         "skin",
         "选择角色",
         actions(
-          ...["霜降", "赤潮", "暮影"].map((n, i) =>
+          ...characterNames.map((n, i) =>
             button("setskin:" + i, n, i === opts.skin ? "active" : ""),
           ),
         ) + actions(close),
@@ -931,6 +932,7 @@ socket.on("room", (r) => {
     show("call", false);
     show("impact", false);
     me.hp = null;
+    $("hud").style.removeProperty("--injury");
     stop();
     popup();
     $("feed").innerHTML = "";
@@ -989,6 +991,10 @@ socket.on("frame", (f) => {
         p.z += (oz - p.z) * 0.32;
       }
       if (p.reload === 42 || p.reload === 41) tone(260, 0.37);
+      if (first || p.hp !== oldhp || !!last !== !!p.dead) {
+        const injury = !p.dead && p.hp > 0 ? Math.max(0, (50 - p.hp) / 50) : 0;
+        $("hud").style.setProperty("--injury", String(injury));
+      }
       if (p.hp < oldhp) {
         $("hud").style.boxShadow = "inset 0 0 90px #ff472a99";
         setTimeout(() => ($("hud").style.boxShadow = ""), 170);

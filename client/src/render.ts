@@ -7,7 +7,6 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { pilot, device, distant } from "./models";
 import { harbor } from "./harbor";
 import {
-  trace,
   layout,
   gear,
   eye,
@@ -139,11 +138,6 @@ function actor(p, team) {
   const key = team * 3 + p.skin;
   if (!cache.has(key)) cache.set(key, pilot(team, p.skin));
   const base = cache.get(key);
-  const label = document.createElement("div");
-  label.className = team ? "hostile" : "ally";
-  label.hidden = true;
-  if (!team) label.append(document.createTextNode(p.name), document.createElement("i"));
-  document.getElementById("hud").append(label);
   const rig = base.rig.clone(),
     [body, ...other] = rig.children;
   scene.add(rig);
@@ -151,7 +145,6 @@ function actor(p, team) {
   rig.add(low);
   return {
     rig,
-    label,
     low,
     body,
     legs: other.slice(0, 2),
@@ -300,7 +293,6 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
       !ps.has(id) ||
       a.key !== Number(r.mode === "FFA" || ps.get(id).team !== me.team) * 3 + ps.get(id).skin
     ) {
-      a.label.remove();
       scene.remove(a.rig);
       actors.delete(id);
     }
@@ -542,37 +534,6 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
   sparks.instanceMatrix.needsUpdate = !!n;
   cam.updateProjectionMatrix();
   stage(cam, t, home, !home && r?.map === "深夜", fr, r?.mode, r?.map, quality, me?.team);
-  if (!home) {
-    cam.updateMatrixWorld();
-    const viewer = { x: cam.position.x, y: cam.position.y - 1.55, z: cam.position.z, map: r.map };
-    for (const [id, a] of actors) {
-      const p = ps.get(id),
-        label = a.label;
-      label.hidden = true;
-      if (!p || p.dead || me.dead || !a.rig.visible) continue;
-      const hostile = a.key >= 3;
-      projected.copy(a.rig.position);
-      // Test the rendered body, never the empty space above a wall.
-      projected.y += 1.46 * a.rig.scale.y;
-      const d = projected.distanceTo(cam.position);
-      if (d < 1.4 || d > (hostile ? 28 : 40)) continue;
-      const dir = projected.clone().sub(cam.position).normalize().toArray();
-      projected.y += 0.46 * a.rig.scale.y;
-      projected.project(cam);
-      if (
-        projected.z < 0 ||
-        projected.z > 1 ||
-        Math.abs(projected.x) > 0.97 ||
-        Math.abs(projected.y) > 0.91 ||
-        trace(viewer, dir, []).dist < d
-      )
-        continue;
-      label.hidden = false;
-      label.classList.toggle("compact", d > 14);
-      label.style.transform = `translate(${((projected.x + 1) * innerWidth) / 2}px,${((1 - projected.y) * innerHeight) / 2}px) translate(-50%,-100%)`;
-      if (!hostile) label.lastChild.style.width = p.hp + "%";
-    }
-  }
   contact.visible = contact.count > 0;
   contact.instanceMatrix.needsUpdate = contact.visible;
   if (quality >= 2) composer.render();
