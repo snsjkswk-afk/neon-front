@@ -11,10 +11,16 @@ scene.add(sun, new T.HemisphereLight(0xeeeeff, 0x8890b0, 2.1));
 let renderer,
   raf = 0;
 export function preview(id) {
-  const canvas = document.getElementById("turntable") as HTMLCanvasElement;
-  const ctx = canvas.getContext("2d");
-  renderer ??= new T.WebGLRenderer({ alpha: true, antialias: true });
-  renderer.setSize(canvas.width, canvas.height, false);
+  const slot = document.getElementById("turntable") as HTMLCanvasElement;
+  renderer ??= new T.WebGLRenderer({ canvas: slot, alpha: true, antialias: true });
+  // Reopening the hangar rebuilds its markup. Reattach the existing WebGL
+  // surface so the cached models and context survive without a frame copy.
+  const canvas: HTMLCanvasElement = renderer.domElement;
+  if (slot !== canvas) {
+    if (canvas.width !== slot.width || canvas.height !== slot.height)
+      renderer.setSize(slot.width, slot.height, false);
+    slot.replaceWith(canvas);
+  }
   canvas.dataset.id = id;
   if (!cached.has(id)) {
     const g = device(id, "preview");
@@ -62,7 +68,7 @@ export function preview(id) {
     tilt = initialPitch;
   };
   cancelAnimationFrame(raf);
-  let prev = 0;
+  let prev = -Infinity;
   function draw(ms) {
     if (!canvas.isConnected || !canvas.offsetWidth) return;
     raf = requestAnimationFrame(draw);
@@ -71,8 +77,6 @@ export function preview(id) {
     model.rotation.set(tilt, angle, 0.04);
     model.userData.update(ms / 1000, gear[id][3], 1, 0);
     renderer.render(scene, camera);
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(renderer.domElement, 0, 0);
   }
   raf = requestAnimationFrame(draw);
 }

@@ -25,11 +25,18 @@ try:
         # Compare silhouettes so animated lights don't affect the result.
         def silhouette():
             return canvas.evaluate("""async c => {
-              for (let i=0; i<5; i++) await new Promise(requestAnimationFrame);
-              const a=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
-              let count=0;
-              for(let i=3;i<a.length;i+=4) if(a[i]>128) count++;
-              return count;
+              const gl=c.getContext('webgl2');
+              const pixels=new Uint8Array(c.width*c.height*4);
+              // The browser may clear the buffer after compositing. Sample
+              // inside the animation frame, skipping idle frames at 30 Hz.
+              for (let i=0; i<24; i++) {
+                await new Promise(requestAnimationFrame);
+                gl.readPixels(0,0,c.width,c.height,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+                let count=0;
+                for(let j=3;j<pixels.length;j+=4) if(pixels[j]>128) count++;
+                if(count) return count;
+              }
+              throw Error('No frame rendered');
             }""")
 
         initial = silhouette()
@@ -46,6 +53,14 @@ try:
         page.mouse.move(x, y)
         assert abs(silhouette() - rotated) < rotated * 0.02
         page.mouse.dblclick(x, y)
+        assert abs(silhouette() - initial) < initial * 0.02
+        surface = canvas.element_handle()
+        page.click('[data-act="preview:2"]')
+        assert canvas.get_attribute("data-id") == "2"
+        assert silhouette() > 1000
+        page.click('[data-act="close"]')
+        page.click('[data-act="kit"]')
+        assert canvas.evaluate("(current, old) => current === old", surface)
         assert abs(silhouette() - initial) < initial * 0.02
         assert not errors, errors
         print("Independent pointers, drag, release and reset passed", initial, rotated)
