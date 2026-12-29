@@ -2,226 +2,89 @@ import * as T from "three";
 import { box, group, bake } from "./models";
 import { sunset } from "../../shared/sunset.ts";
 
-const chalk = 0xffefcc,
-  stone = 0xdab78b,
-  sand = 0xedce9a,
-  honey = 0xe7a95f,
-  rose = 0xd78560,
-  clay = 0xb24d30,
-  tile = 0xe27b4c,
-  ocean = 0x206579,
-  teal = 0x257982,
-  ink = 0x273549,
-  glass = 0x304756,
-  wood = 0x895137,
-  oak = 0xc38546,
-  green = 0x658047,
-  brass = 0xefaf48,
-  wine = 0x9c4034;
-const pi = Math.PI;
-function canvas(w, h, draw) {
-  const el = document.createElement("canvas");
-  el.width = w;
-  el.height = h;
-  draw(el.getContext("2d")!);
-  const tex = new T.CanvasTexture(el);
-  tex.colorSpace = T.SRGBColorSpace;
-  tex.anisotropy = 4;
-  return tex;
-}
-function face(o, tex, x, y, z, w, h, a = 0) {
-  const m = new T.Mesh(
-    new T.PlaneGeometry(w, h),
-    new T.MeshBasicMaterial({ map: tex, alphaTest: 0.45 }),
-  );
-  o.add(m);
-  m.position.set(x, y, z);
-  m.rotation.y = a;
-}
-const geometries = new Map();
-function shape(o, c, x, y, z, w, h, d, key, create, lit = false) {
-  if (!geometries.has(key)) geometries.set(key, create());
-  const m = box(o, c, x, y, z, w, h, d, lit);
-  m.geometry = geometries.get(key);
-  return m;
-}
-function tube(o, c, x, y, z, w, h, d = w, taper = 1, n = 10, lit = false) {
-  return shape(
-    o,
-    c,
-    x,
-    y,
-    z,
-    w,
-    h,
-    d,
-    taper + ":" + n,
-    () => new T.CylinderGeometry(taper * 0.5, 0.5, 1, n),
-    lit,
-  );
-}
-function rock(o, c, x, y, z, w, h, d) {
-  return shape(
-    o,
-    c,
-    x,
-    y,
-    z,
-    w,
-    h,
-    d,
-    "rock",
-    () => new T.IcosahedronGeometry(0.5, 0),
-  );
-}
-function awning(o, x, y, z, w, c, dir = 1) {
-  const n = Math.ceil(w / 0.48);
-  for (let i = 0; i < n; i++) {
-    const col = i % 2 ? chalk : c,
-      dx = x - w / 2 + ((i + 0.5) * w) / n;
-    box(o, col, dx, y, z, w / n, 0.09, 1.72).rotation.x = dir * 0.24;
-    box(o, col, dx, y - 0.29, z + dir * 0.79, w / n, 0.22, 0.1);
-  }
-}
-function windowBay(o, detail, x, y, z, a, paint, balcony = false) {
-  // Local facade transforms are flattened into a shared batch at the end.
-  const f = group(o, x, y, z);
-  f.rotation.y = a;
-  const trim = group(detail, x, y, z);
-  trim.rotation.y = a;
-  box(f, stone, 0, 0, 0, 1.33, 1.94, 0.16);
-  box(f, glass, 0, 0, 0.092, 1.09, 1.7, 0.04);
-  box(f, chalk, 0, 0, 0.125, 0.067, 1.69, 0.05);
-  box(f, chalk, 0, 0.2, 0.125, 1.11, 0.067, 0.05);
-  for (const s of [-1, 1]) {
-    box(f, paint, s * 0.88, 0, 0.14, 0.49, 1.79, 0.12).rotation.y = -s * 0.21;
-    for (let j = 0; j < 5; j++)
-      box(
-        trim,
-        paint,
-        s * 0.88,
-        j * 0.31 - 0.62,
-        0.2,
-        0.47,
-        0.085,
-        0.09,
-      ).rotation.x = 0.32;
-  }
-  box(f, chalk, 0, -0.93, 0.12, 1.62, 0.15, 0.44);
-  box(f, chalk, 0, 0.96, 0.1, 1.48, 0.135, 0.34);
-  if (balcony) {
-    const f = trim;
-    box(f, chalk, 0, -1.19, 0.42, 2.75, 0.18, 1.1);
-    for (let i = -4; i <= 4; i++)
-      box(f, ink, i * 0.31, -0.67, 0.92, 0.046, 0.92, 0.055);
-    box(f, ink, 0, -0.21, 0.92, 2.63, 0.067, 0.078);
-    for (const s of [-1, 1]) {
-      box(f, ink, s * 1.25, -0.21, 0.48, 0.067, 0.067, 0.94);
-      tube(f, clay, s * 0.82, -0.93, 0.56, 0.34, 0.4, 0.34, 1.3);
-      rock(f, green, s * 0.82, -0.62, 0.56, 0.78, 0.52, 0.7);
-      rock(f, 0xe44466, s * 0.84, -0.45, 0.6, 0.5, 0.28, 0.44);
-    }
-  }
-}
-function arch(o, x, z, a, r, h, base = 0) {
-  const f = group(o, x, base, z);
-  f.rotation.y = a;
-  // Keystone and wedge trims stay on the face of the lintel.
-  for (let j = 0; j <= 16; j++) {
-    const t = (j * pi) / 16;
-    box(
-      f,
-      j === 8 ? chalk : sand,
-      (r + 0.13) * Math.cos(t),
-      h + (r + 0.13) * Math.sin(t),
-      0,
-      j === 8 ? 0.48 : 0.32,
-      (r + 0.18) * 0.196,
-      0.26,
-    ).rotation.z = t;
-  }
-  for (const s of [-1, 1]) {
-    box(f, sand, s * (r + 0.15), h / 2, 0, 0.3, h, 0.24);
-    for (const dy of [0.16, h])
-      box(f, chalk, s * (r + 0.15), dy, 0, 0.56, 0.25, 0.41);
-  }
-}
-// Terracotta slopes, gable triangles and alternating tile ridges.
-function roof(o, x, y, z, w, d, slope = 0.32, flip = false) {
-  const f = group(o, x, y, z);
-  if (flip) f.rotation.y = pi / 2;
-  const rise = (d * slope) / 2,
-    span = Math.hypot(d / 2, rise),
-    angle = Math.atan(slope);
-  for (const s of [-1, 1]) {
-    box(f, clay, 0, rise / 2, (s * d) / 4, w, 0.19, span).rotation.x =
-      s * angle;
-    for (let i = 0; i < w * 2; i++)
-      box(
-        f,
-        i % 3 === 0 ? 0xc7623f : tile,
-        -w / 2 + i * 0.5,
-        rise / 2 + 0.094,
-        (s * d) / 4,
-        0.108,
-        0.096,
-        span,
-      ).rotation.x = s * angle;
-    box(f, chalk, 0, -0.16, s * (d / 2 - 0.16), w - 0.1, 0.22, 0.28);
-    const triangle = new T.Shape();
-    triangle.moveTo(-d / 2, 0);
-    triangle.lineTo(d / 2, 0);
-    triangle.lineTo(0, rise);
-    triangle.closePath();
-    const g = new T.ExtrudeGeometry(triangle, {
-      depth: 0.1,
-      bevelEnabled: false,
-    });
-    const m = box(f, sand, s * (w / 2 - 0.34), 0, 0, 1, 1, 1);
-    m.geometry = g;
-    m.rotation.y = pi / 2;
-  }
-  box(f, tile, 0, rise + 0.08, 0, w + 0.18, 0.25, 0.27);
-}
-function cypress(o, x, y, z, h) {
-  tube(o, wood, x, y + h * 0.22, z, 0.23, h * 0.45);
-  for (let i = 0; i < 3; i++)
-    rock(
-      o,
-      [0x3e5939, 0x516839, 0x758349][i],
-      x + 0.06 * i,
-      y + h * (0.43 + i * 0.17),
-      z,
-      h * (0.34 - i * 0.063),
-      h * 0.59,
-      h * (0.33 - i * 0.06),
-    );
-}
-function olive(o, x, y, z, h) {
-  tube(o, wood, x, y + h * 0.27, z, 0.32, h * 0.55, 0.37, 0.57).rotation.z =
-    0.11;
-  for (let i = 0; i < 7; i++) {
-    const a = i * 2.4;
-    rock(
-      o,
-      [0x617940, 0x839244, 0x4c6f41][i % 3],
-      x + h * 0.26 * Math.cos(a),
-      y + h * (0.56 + i * 0.062),
-      z + h * 0.23 * Math.sin(a),
-      h * 0.76,
-      h * 0.53,
-      h * 0.67,
-    );
-  }
-}
+import {
+  chalk,
+  stone,
+  sand,
+  honey,
+  rose,
+  clay,
+  teal,
+  ink,
+  glass,
+  wood,
+  oak,
+  green,
+  brass,
+  wine,
+  pi,
+  canvas,
+  face,
+  tube,
+  rock,
+  awning,
+  windowBay,
+  arch,
+  roof,
+  cypress,
+  olive,
+} from "./portCraft";
+import { neighbourhood, stores } from "./portLandmarks";
+import { waterfrontLife } from "./waterfront";
+import { obscured } from "./portSight";
 function villa(o, b, detail) {
   const { x, z, w, h, d, k } = b;
-  const color = k === "rose" ? rose : k === "honey" ? honey : chalk;
+  const style =
+    Math.abs(x) === 38
+      ? x < 0
+        ? 1
+        : 2
+      : Math.abs(x) === 37
+        ? x > 0
+          ? 3
+          : 4
+        : z > 0
+          ? 2
+          : 0;
+  const color =
+    style === 1
+      ? 0xcd8465
+      : style === 2
+        ? 0xeeba7a
+        : style === 3
+          ? 0x84a8a8
+          : style === 4
+            ? 0xe9a394
+            : k === "rose"
+              ? rose
+              : k === "honey"
+                ? honey
+                : chalk;
   const paint = x * z > 0 ? teal : 0x3f6478;
   box(o, color, x, h / 2, z, w, h, d);
   box(o, sand, x, 0.39, z, w + 0.07, 0.78, d + 0.07);
   box(o, stone, x, h - 0.16, z, w + 0.18, 0.24, d + 0.18);
-  roof(o, x, h, z, w + 0.69, d + 0.66, 0.27);
+  if (style === 1 || style === 4) {
+    for (const s of [-1, 1]) {
+      box(o, stone, x + s * (w / 2 - 0.12), h + 0.33, z, 0.26, 0.7, d);
+      box(o, stone, x, h + 0.33, z + s * (d / 2 - 0.12), w, 0.7, 0.26);
+    }
+    box(o, sand, x, h + 1.29, z, w * 0.56, 2.6, d * 0.56);
+    roof(o, x, h + 2.6, z, w * 0.56 + 0.54, d * 0.56 + 0.57, 0.43);
+    if (style === 4) tube(o, teal, x, h + 3.87, z, 3.25, 2.2, 3.25, 0.03, 8);
+  } else if (style === 2) {
+    roof(o, x, h, z, d + 0.61, w + 0.61, 0.45, true);
+    box(o, stone, x, h - 3.17, z, w + 0.17, 0.21, d + 0.21);
+  } else {
+    roof(o, x, h, z, w + 0.69, d + 0.66, style === 3 ? 0.21 : 0.31);
+    if (style === 3)
+      for (let i = -1; i <= 1; i++) {
+        const a = x + i * 2.51;
+        box(o, chalk, a, h + 0.52, z - d / 2 + 1.1, 1.63, 1.72, 1.65);
+        box(o, teal, a, h + 0.56, z - d / 2 + 0.24, 1, 1, 0.14);
+        roof(o, a, h + 1.38, z - d / 2 + 1.1, 2.18, 2.1, 0.49, true);
+      }
+  }
   box(o, chalk, x + w * 0.27, h + 1.08, z, 0.64, 2.22, 0.71);
   box(o, clay, x + w * 0.27, h + 2.17, z, 0.83, 0.18, 0.91);
   for (const s of [-1, 1]) {
@@ -273,6 +136,34 @@ function villa(o, b, detail) {
     }
   }
 }
+// The sun and fill lights are fixed in this district. For low and medium
+// quality, evaluate their diffuse contribution once when the city is built.
+// Keep the full material and shadow receivers for high and ultra quality.
+const daylight = new T.MeshBasicMaterial({ vertexColors: true });
+function staticDaylight(source: T.BufferGeometry) {
+  const { position, normal, color } = source.attributes;
+  const light = new T.BufferAttribute(new Float32Array(position.count * 3), 3);
+  const n = new T.Vector3(),
+    sun = new T.Vector3(24, 31, 30).normalize(),
+    fill = new T.Vector3(-3, 12, 6).normalize();
+  for (let i = 0; i < position.count; i++) {
+    n.fromBufferAttribute(normal, i);
+    const warm = Math.max(n.dot(sun), 0);
+    const cool = Math.max(n.dot(fill), 0);
+    light.setXYZ(
+      i,
+      color.getX(i) * (0.18 + 0.004 * n.y + 0.575 * warm + 0.245 * cool),
+      color.getY(i) * (0.174 + 0.077 * n.y + 0.341 * warm + 0.33 * cool),
+      color.getZ(i) * (0.214 + 0.082 * n.y + 0.16 * warm + 0.395 * cool),
+    );
+  }
+  const geo = new T.BufferGeometry();
+  geo.setAttribute("position", position);
+  geo.setAttribute("color", light);
+  geo.boundingBox = source.boundingBox;
+  geo.boundingSphere = source.boundingSphere;
+  return geo;
+}
 function flatten(o, local = false) {
   o.updateMatrixWorld(true);
   const inv = o.matrixWorld.clone().invert();
@@ -285,14 +176,34 @@ function flatten(o, local = false) {
     mat.decompose(m.position, m.quaternion, m.scale);
     o.add(m);
   }
+  // Nested modelling groups are empty after moving the meshes into map space.
+  for (const child of [...o.children]) if (child.isGroup) o.remove(child);
   // Batch by street so a view down one lane doesn't draw every shutter,
   // window, boat and chimney on the other side of the district.
+  const signs = [];
   const sectors = new Map();
   for (const mesh of [...o.children]) {
-    if (!mesh.isMesh || mesh.material.map || mesh.material.isMeshBasicMaterial)
+    if (
+      !mesh.isMesh ||
+      (mesh.material.isMeshBasicMaterial && !mesh.material.map)
+    )
       continue;
+    if (mesh.material.map) {
+      mesh.updateMatrix();
+      mesh.geometry.computeBoundingBox();
+      const bounds = mesh.geometry.boundingBox
+        .clone()
+        .applyMatrix4(mesh.matrix);
+      const normal = new T.Vector3(0, 0, 1).applyQuaternion(mesh.quaternion);
+      signs.push({ mesh, bounds, normal, offset: normal.dot(mesh.position) });
+      continue;
+    }
     const { x, z } = mesh.position;
-    const key = Math.floor(x / 18) + ":" + Math.floor(z / 18);
+    // Do not let a whole underground floor enlarge a street's bounds.
+    const key =
+      mesh.position.y < -0.02 && Math.abs(x) <= 42 && z <= 32
+        ? "basement"
+        : Math.floor(x / 18) + ":" + Math.floor(z / 18);
     if (!sectors.has(key)) sectors.set(key, group(o));
     sectors.get(key).add(mesh);
   }
@@ -300,19 +211,45 @@ function flatten(o, local = false) {
   for (const sector of sectors.values()) {
     bake(sector);
     const mesh = sector.children[0];
-    if (local) {
-      mesh.castShadow = false;
-      mesh.geometry.computeBoundingSphere();
-      visible.push(mesh);
+    // Bake contact darkening into the merged vertex colours, including at
+    // street and cellar level. No screen-space pass is needed on low quality.
+    const { position, color } = mesh.geometry.attributes;
+    for (let i = 0; i < position.count; i++) {
+      const y = position.getY(i);
+      const base = y < -0.05 ? -3.2 : y > 3.56 ? 3.6 : 0;
+      const k = 1 - 0.24 * Math.max(0, 1 - Math.abs(y - base) / 1.35);
+      color.setXYZ(
+        i,
+        color.getX(i) * k,
+        color.getY(i) * k,
+        color.getZ(i) * (0.15 + 0.85 * k),
+      );
     }
+    if (local) mesh.castShadow = false;
+    const { geometry, material } = mesh;
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    visible.push({ mesh, material, geometry, baked: staticDaylight(geometry) });
   }
   bake(o);
-  return (camera, quality) => {
-    o.visible = quality > 0;
-    for (const m of visible) {
-      const { center, radius } = m.geometry.boundingSphere;
-      m.visible =
-        camera.distanceTo(center) < radius + (quality === 1 ? 22 : 33);
+  return (camera, quality, view: T.Frustum) => {
+    o.visible = !local || quality > 0;
+    if (!o.visible) return;
+    for (const { mesh, bounds, normal, offset } of signs) {
+      mesh.visible =
+        normal.dot(camera) > offset &&
+        view.intersectsBox(bounds) &&
+        !obscured(camera, bounds);
+    }
+    for (const { mesh, geometry, material, baked } of visible) {
+      mesh.material = quality < 2 ? daylight : material;
+      mesh.geometry = quality < 2 ? baked : geometry;
+      const box = geometry.boundingBox;
+      // Off-screen structures can still cast a shadow in high quality.
+      mesh.visible =
+        ((!local && quality >= 2) ||
+          (view.intersectsBox(box) && !obscured(camera, box))) &&
+        (!local || box.distanceToPoint(camera) < (quality === 1 ? 20 : 32));
     }
   };
 }
@@ -389,6 +326,32 @@ function floorTex() {
       c.lineTo(x + b.w, z);
       c.fill();
     }
+    // Paint the interiors and door thresholds on the existing pavement atlas.
+    for (const s of [-1, 1]) {
+      const cx = s * 37;
+      c.fillStyle = s < 0 ? "#97806b" : "#83a5a6";
+      c.fillRect(cx - 4.75, 23.93, 9.5, 6.25);
+      for (let i = -9; i < 9; i++)
+        for (let j = 0; j < 12; j++) {
+          c.fillStyle = s < 0 ? "#bda085" : (i + j) % 2 ? "#cfdfd9" : "#b1cfca";
+          c.fillRect(cx + i * 0.5, 24 + j * 0.5, 0.465, 0.465);
+        }
+      c.fillStyle = "#e5bc68";
+      for (const k of [-1, 1]) c.fillRect(cx + k * 1.48, 23.74, 0.09, 4.2);
+      for (let i = 0; i < 6; i++) {
+        c.fillRect(cx - 1.42 + i * 0.48, 23.76, 0.28, 0.18);
+        c.fillRect(s * 26 - 1.42 + i * 0.48, 20.12, 0.28, 0.18);
+      }
+      if (s < 0) {
+        c.save();
+        c.transform(1, -0.22, 0, 1, -40.3, 25.3);
+        c.fillStyle = "#ffd18c94";
+        for (let i = 0; i < 2; i++)
+          for (let j = 0; j < 7; j++)
+            c.fillRect(i * 1.55, j * 0.63, 1.43, 0.56);
+        c.restore();
+      }
+    }
     // Ceramic inlays point straight through the gate from both courtyards.
     for (const side of [-1, 1]) {
       c.save();
@@ -428,6 +391,14 @@ function clock(o) {
     for (let i = 0; i < 60; i++) {
       c.rotate(pi / 30);
       c.fillRect(-3, 139, 6, i % 5 ? 11 : 31);
+    }
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.font = "bold 45px Georgia";
+    const numerals = "XII I II III IV V VI VII VIII IX X XI".split(" ");
+    for (let j = 0; j < 12; j++) {
+      const a = (j * pi) / 6;
+      c.fillText(numerals[j], 109 * Math.sin(a), -109 * Math.cos(a), 67);
     }
     for (const [a, l] of [
       [-1.12, 97],
@@ -475,6 +446,15 @@ function clock(o) {
       box(o, chalk, s * 2.03, 14, 5.55 + t * 1.05, 0.49, 2.4, 0.49);
   }
   tube(o, brass, 0, 13.95, 5.55, 1.36, 1.25, 1.36, 0.48);
+  tube(o, 0xcf872c, 0, 13.41, 5.55, 1.76, 0.29, 1.76, 0.71, 16);
+  tube(o, 0xa66b30, 0, 14.64, 5.55, 0.35, 0.58);
+  for (let i = 0; i < 13; i++)
+    box(o, ink, 0, 4.09, 10.995, 0.047, 0.76, 0.071).position.x =
+      (i - 6) * 0.393;
+  for (const s of [-1, 1])
+    for (let i = 0; i < 13; i++) {
+      box(o, stone, 2.43 * s, i * 0.625 + 0.34, 4.14, 0.37, 0.57, 0.16);
+    }
   tube(o, wood, 0, 13.34, 5.55, 1.56, 0.17);
   box(o, sand, 0, 15.1, 5.55, 5.4, 0.28, 3.53);
   tube(o, clay, 0, 16.53, 5.55, 8, 2.65, 5.62, 0, 4).rotation.y = pi / 4;
@@ -489,11 +469,23 @@ function chapel(o) {
     c.beginPath();
     c.arc(0, 0, 256, 0, pi * 2);
     c.fill();
+    for (let j = 0; j < 48; j++) {
+      c.rotate(pi / 24);
+      c.fillStyle = ["#52aab8", "#d75645", "#f4c86b"][j % 3];
+      c.beginPath();
+      c.ellipse(0, 226, 11, 18, 0, 0, pi * 2);
+      c.fill();
+    }
+    c.strokeStyle = "#d5ad60";
+    c.lineWidth = 6;
+    c.beginPath();
+    c.arc(0, 0, 202, 0, pi * 2);
+    c.stroke();
     for (let i = 0; i < 16; i++) {
       c.rotate(pi / 8);
       c.fillStyle = i % 2 ? "#ec893c" : "#3badb6";
       c.beginPath();
-      c.ellipse(0, 149, 21, 84, 0, 0, pi * 2);
+      c.ellipse(0, 126, 20, 69, 0, 0, pi * 2);
       c.fill();
     }
     c.fillStyle = "#ffd182";
@@ -569,32 +561,6 @@ function chapel(o) {
       );
   }
 }
-function sailboat(o, x, z, scale, color) {
-  const f = group(o, x, -1.05, z);
-  f.scale.setScalar(scale);
-  tube(f, color, 0, 0.42, 0, 5.23, 1.12, 2.54, 1.35, 8);
-  tube(f, chalk, 0, 1.05, 0, 7.14, 0.17, 3.53, 1, 8);
-  box(f, wood, 0, 1.13, 0, 4.6, 0.16, 2.64);
-  box(f, chalk, 0.67, 1.76, 0, 2.51, 1.28, 1.93);
-  box(f, glass, 0.67, 2.02, 0, 2.54, 0.62, 1.96);
-  box(f, color, 0.67, 2.43, 0, 2.82, 0.2, 2.19);
-  tube(f, ink, -1.02, 3.27, 0, 0.092, 5.46);
-  box(f, clay, -0.62, 5.72, 0, 0.81, 0.43, 0.048);
-  for (const s of [-1, 1])
-    for (let i = 0; i < 4; i++)
-      tube(
-        f,
-        ink,
-        -1.5 + i,
-        1.07,
-        s * 1.56,
-        0.46,
-        0.23,
-        0.46,
-        1,
-        10,
-      ).rotation.x = pi / 2;
-}
 function beacon(o) {
   tube(o, chalk, 11, 4.55, 26, 6.73, 9.1, 6.73, 0.73, 12);
   for (const h of [2.7, 6.8])
@@ -627,6 +593,13 @@ function beacon(o) {
   ring.rotation.x = pi / 2;
   tube(o, clay, 11, 12.43, 26, 4.86, 1.68, 4.86, 0.14);
   tube(o, brass, 11, 13.4, 26, 0.19, 1);
+  box(o, teal, 7.76, 1.34, 26, 0.3, 2.7, 1.6);
+  arch(o, 7.54, 26, -pi / 2, 0.83, 2.14);
+  tube(o, 0xffaa56, 11, 14.07, 26, 0.27, 0.29, 0.27, 1, 8, true);
+  for (const z of [-1, 1]) {
+    box(o, glass, 11, 4.51, 26 + z * 2.96, 0.69, 1.28, 0.14);
+    box(o, stone, 11, 3.86, 26 + z * 3.02, 0.94, 0.14, 0.31);
+  }
 }
 function fountain(o) {
   tube(o, stone, -4.8, 0.54, 4.85, 4.05, 1.08, 4.05, 1, 8);
@@ -651,10 +624,50 @@ function fountain(o) {
   }
   rock(o, brass, -4.8, 2.98, 4.85, 0.57, 0.69, 0.57);
 }
+function marinaGate(o, detail, sign, side) {
+  const x = side * 26;
+  const paint = side < 0 ? wine : teal;
+  box(o, stone, x, 4.58, 21, 8.34, 0.22, 1.36);
+  awning(o, x, 4.38, 20.2, 8, paint, -1);
+  for (const face of [-1, 1]) {
+    const z = 21 + face * 0.52;
+    box(o, wood, x, 3.08, z, 8, 0.16, 0.17);
+    box(o, brass, x, 4.13, z, 7.95, 0.08, 0.16);
+    sign(
+      o,
+      face < 0 ? "C   /   MARINA" : "B   /   MERCATO",
+      x,
+      3.62,
+      z + face * 0.05,
+      4.28,
+      0.8,
+      face < 0 ? pi : 0,
+      "#fff1ca",
+      face < 0 ? "#185665" : "#893f30",
+    );
+    for (const j of [-1, 1]) {
+      const center = x + j * 2.8;
+      box(o, oak, x + j * 1.71, 1.5, z, 0.22, 3, 0.17);
+      box(o, paint, center, 1.71, z, 1.66, 2.18, 0.09);
+      for (let k = 0; k < 8; k++)
+        box(
+          detail,
+          ink,
+          center,
+          0.8 + k * 0.26,
+          z + face * 0.05,
+          1.49,
+          0.065,
+          0.065,
+        );
+      box(o, stone, center, 0.55, z, 1.89, 0.15, 0.28);
+      box(o, brass, x + j * 1.71, 2.74, z, 0.29, 0.1, 0.23);
+    }
+  }
+}
 function waterfront(o, detail) {
   beacon(o);
-  for (const x of [-38, -21, -12, 1, 25, 39])
-    sailboat(o, x, 38 + (x % 4), 1.58, x > 0 ? ocean : wine);
+  // The moored pilot boat joins the promenade. Decorative vessels are instanced.
   for (const s of [-1, 1]) {
     for (let i = 0; i < 17; i++)
       box(detail, wood, s * 20, 0.025, 19 + i * 0.72, 7, 0.04, 0.68);
@@ -678,6 +691,9 @@ export function buildPort(root, sign) {
     ground = group(root);
   const paving = floorTex();
   const street = new T.MeshStandardMaterial({ map: paving, roughness: 1 });
+  // Paving already contains the sun shadows and all faces point straight up.
+  const litStreet = new T.MeshBasicMaterial({ map: paving });
+  litStreet.color.setRGB(0.93, 0.9, 0.86);
   for (const b of sunset) {
     const { k, x, y, z, w, h, d } = b;
     if (k === "slab" || k === "cellar") {
@@ -697,24 +713,44 @@ export function buildPort(root, sign) {
       continue;
     }
     if (k === "gate") {
-      const s = Math.sign(x), edge = x + s * w / 2;
+      const s = Math.sign(x),
+        edge = x + (s * w) / 2;
       box(o, sand, x, y, z, w, h, d);
       roof(o, x, y + h / 2, z, d + 0.4, w + 0.7, 0.34, true);
       for (const side of [-1, 1]) {
-        box(o, wood, x + side * w / 2, y - 0.45, z, 0.18, 0.2, d);
+        box(o, wood, x + (side * w) / 2, y - 0.45, z, 0.18, 0.2, d);
         const end = z + side * (d / 2 + 0.18);
         box(o, stone, x, 2.1, end, w + 0.16, 4.2, 0.36);
         box(o, brass, edge + s * 0.12, 2.9, end, 0.28, 0.7, 0.36, true);
       }
-      const direction = s * pi / 2;
-      sign(o, "B   ↑   MERCATO", edge + s * 0.1, y, 0, 4.9, 0.84,
-        direction, "#fff2c5", "#19495a");
+      const direction = (s * pi) / 2;
+      sign(
+        o,
+        "B   ↑   MERCATO",
+        edge + s * 0.1,
+        y,
+        0,
+        4.9,
+        0.84,
+        direction,
+        "#fff2c5",
+        "#19495a",
+      );
       for (const side of [-1, 1]) {
         const north = side < 0;
         const label = north ? "A   教堂" : "C   码头";
-        sign(o, s !== side ? label + "   →" : "←   " + label,
-          edge + s * 0.1, y, side * 4.98, 3.5, 0.84, direction,
-          "#fff2c5", north ? "#98452a" : "#246269");
+        sign(
+          o,
+          s !== side ? label + "   →" : "←   " + label,
+          edge + s * 0.1,
+          y,
+          side * 4.98,
+          3.5,
+          0.84,
+          direction,
+          "#fff2c5",
+          north ? "#98452a" : "#246269",
+        );
       }
       continue;
     }
@@ -722,7 +758,64 @@ export function buildPort(root, sign) {
       villa(o, b, detail);
       continue;
     }
-    if (k === "lighthouse" || k === "fountain") continue;
+    if (k === "lighthouse" || k === "fountain" || k === "scooter") continue;
+    if (k === "cart") {
+      box(o, teal, x, 0.77, z, w - 0.09, 0.76, d - 0.17);
+      for (let i = 0; i < 3; i++)
+        box(o, i === 1 ? wood : oak, x, 1.17 + i * 0.108, z, w, 0.1, d);
+      for (const s of [-1, 1])
+        for (const f of [-1, 1]) {
+          tube(
+            o,
+            ink,
+            x + s * 0.99,
+            0.36,
+            z + f * (d / 2 - 0.05),
+            0.7,
+            0.12,
+            0.7,
+            1,
+            12,
+          ).rotation.x = pi / 2;
+          tube(
+            o,
+            brass,
+            x + s * 0.99,
+            0.36,
+            z + f * (d / 2 + 0.026),
+            0.22,
+            0.05,
+            0.22,
+          ).rotation.x = pi / 2;
+          box(
+            o,
+            brass,
+            x + s * (w / 2 - 0.13),
+            1.17,
+            z + (f * d) / 2,
+            0.13,
+            0.57,
+            0.06,
+          );
+        }
+      continue;
+    }
+    if (k === "vintner") {
+      box(o, wood, x, y, z, w, h, d);
+      for (const s of [-1, 1])
+        for (const f of [-1, 1])
+          box(
+            o,
+            oak,
+            x + s * (w / 2 - 0.04),
+            y,
+            z + f * (d / 2 - 0.04),
+            0.19,
+            h,
+            0.17,
+          );
+      continue;
+    }
     if (k === "truck") {
       box(o, teal, x, 0.92, z, w, 1.05, d);
       box(o, chalk, x, 1.94, z + 0.88, w, 1.1, 2.84);
@@ -783,12 +876,12 @@ export function buildPort(root, sign) {
         awning(o, x, 2.72, z, w, x < 0 ? teal : wine);
         for (const s of [-1, 1])
           box(o, wood, x + s * (w / 2 - 0.15), 1.85, z, 0.09, 1.7, 0.09);
-        for (let i = 0; i < 16; i++)
+        for (let i = 0; i < (x === -20 ? 0 : Math.floor(w / 0.28)); i++)
           for (let j = 0; j < 4; j++)
             rock(
               detail,
               [0xeaa127, 0x92ad48, 0xc24632, 0xf28b32][Math.floor(i / 4)],
-              x - 1.9 + i * 0.25,
+              x - w / 2 + 0.17 + i * 0.28,
               1.19,
               z - 0.46 + j * 0.29,
               0.27,
@@ -799,12 +892,11 @@ export function buildPort(root, sign) {
       continue;
     }
     if (k === "parasol") {
-      tube(o, oak, x, 0.91, z, 2, 0.19);
-      tube(o, wood, x, 1.46, z, 0.14, 3);
-      tube(o, wine, x, 3, z, 4.8, 0.96, 4.8, 0.13, 12);
-      tube(o, chalk, x, 2.57, z, 4.94, 0.15, 4.94, 0.96, 12);
-      for (const s of [-1, 1])
-        box(o, teal, x + s * 0.85, 0.44, z, 0.56, 0.88, 0.69);
+      const base = y - h / 2;
+      tube(o, oak, x, base + 0.91, z, 2, 0.19);
+      tube(o, wood, x, base + 1.46, z, 0.14, 3);
+      tube(o, wine, x, base + 3, z, 4.8, 0.96, 4.8, 0.13, 12);
+      tube(o, chalk, x, base + 2.57, z, 4.94, 0.15, 4.94, 0.96, 12);
       continue;
     }
     if (k === "planter") {
@@ -814,7 +906,7 @@ export function buildPort(root, sign) {
       olive(o, x, h, z, 3.48);
       continue;
     }
-    if (k === "boatbox" || k === "crate") {
+    if (k === "boatbox" || k === "crate" || k === "cargo") {
       box(o, oak, x, y, z, w, h, d);
       for (const s of [-1, 1]) {
         box(o, wood, x, y + s * (h / 2 - 0.1), z, w + 0.08, 0.19, d + 0.08);
@@ -847,10 +939,20 @@ export function buildPort(root, sign) {
         rim: sand,
         rail: chalk,
         bench: wood,
+        inn: 0xdb7854,
+        civic: chalk,
+        desk: wood,
+        cabinet: wood,
+        warehouse: 0xb5714e,
+        fishery: 0x90bcb9,
+        icebox: teal,
+        wheelhouse: chalk,
+        bar: teal,
+        pulpit: oak,
       }[k] ?? sand;
     box(o, color, x, y, z, w, h, d);
     if (k === "step")
-      box(o, chalk, x, y + h / 2 - 0.052, z, w + 0.025, 0.092, d + 0.025);
+      box(o, chalk, x, y + h / 2 - 0.042, z, w + 0.025, 0.092, d + 0.025);
     if (
       ["tower", "stone", "rim", "plaster", "chapel", "cafe"].includes(k) &&
       y - h / 2 === 0
@@ -922,19 +1024,7 @@ export function buildPort(root, sign) {
       "#fff4cb",
       "#9b412c",
     );
-    sign(
-      o,
-      "C    /    MARINA",
-      s * 26,
-      2.69,
-      20.47,
-      5,
-      0.95,
-      pi,
-      "#ffeaba",
-      "#235978",
-    );
-    awning(o, s * 26, 3.92, 20.2, 8, teal, -1);
+    marinaGate(o, detail, sign, s);
     for (const z of [-7, 7]) {
       box(o, wood, s * 38, 3.81, z, 0.12, 0.12, 5);
       for (let i = 0; i < 9; i++) {
@@ -964,20 +1054,8 @@ export function buildPort(root, sign) {
   }
   for (let i = 0; i < 8; i++)
     box(o, wood, -14 + i * 4, -0.43, 15, 0.23, 0.17, 6);
-  roof(o, 16.6, 4.49, 11, 7.6, 6.93, 0.27);
-  awning(o, 16.6, 3.24, 14.46, 7, wine);
-  sign(
-    o,
-    "CAFFÈ   MARE",
-    16.6,
-    3.94,
-    14.05,
-    5.86,
-    0.68,
-    0,
-    "#ffedce",
-    "#883025",
-  );
+  neighbourhood(o, detail, sign);
+  stores(o, detail, sign);
   sign(
     o,
     "B    /    MERCATO",
@@ -1039,20 +1117,14 @@ export function buildPort(root, sign) {
     tube(o, clay, x, h + 1.2, z, 13, 2.49, 14, 0.23, 4).rotation.y = pi / 4;
     cypress(o, x + 5, h * 0.14, z, 8.8);
   }
-  // Shore is below the parapet. No decorative obstacle across a walking lane.
-  box(o, 0x378ca0, 0, -1.06, 93, 274, 0.08, 124);
-  for (let i = 0; i < 174; i++)
-    box(
-      detail,
-      i % 5 ? 0x77bdc3 : 0xffdc96,
-      Math.sin(i * 4.25) * 56,
-      -1.008,
-      32 + ((i * 11.63) % 42),
-      1 + (i % 6),
-      0.01,
-      0.12,
-      true,
-    );
-  flatten(o);
-  return flatten(detail, true);
+  const blocks = flatten(o);
+  const lod = flatten(detail, true);
+  const animate = waterfrontLife(root);
+  return (cam, quality, t) => {
+    const view = animate(t, quality, cam);
+    for (const panel of ground.children)
+      panel.material = quality >= 2 ? street : litStreet;
+    blocks(cam.position, quality, view);
+    lod(cam.position, quality, view);
+  };
 }

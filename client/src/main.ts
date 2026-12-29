@@ -12,6 +12,7 @@ import {
   clamp,
   hotspot,
 } from "../../shared/world.ts";
+import { drawPortRadar } from "./portRadar";
 import { districtName, escortZ } from "../../shared/sunset.ts";
 import { adapt, render, flash, burst, resize, renderer, mouse } from "./render";
 import { preview } from "./preview";
@@ -1380,22 +1381,8 @@ function hud() {
   if (port) {
     const name = "日落港湾　/　" + districtName(me.x, me.y, me.z);
     if ($("place").textContent !== name) $("place").textContent = name;
-    ctx.fillStyle = "#7cb6ce24";
-    if (slice < 0) {
-      ctx.fillRect(-24, 12, 48, 6);
-      ctx.fillRect(4, 4, 4, 8);
-    } else ctx.fillRect(-42, -32, 84, 64);
-  }
-  for (const b of layout(room.map)) {
-    if (port) {
-      const stairs = b.k === "step";
-      if (stairs) {
-        if (slice !== 0.85 && (b.y < -1) !== (slice < 0)) continue;
-      } else if (b.y - b.h / 2 > slice || b.y + b.h / 2 < slice) continue;
-      ctx.fillStyle = stairs ? "#73e5d6a0" : b.h < 1.6 ? "#92acb877" : "#7391a9";
-      ctx.fillRect(b.x - b.w / 2, b.z - b.d / 2, b.w, b.d);
-      continue;
-    }
+    drawPortRadar(ctx, slice);
+  } else for (const b of layout(room.map)) {
     if (b.k === "slab" || b.k === "roof" || b.k === "canopy" ||
         (b.y - b.h/2 >= 2 && b.k !== "bridge" && b.k !== "platform")) continue;
     ctx.fillStyle =
@@ -1414,7 +1401,7 @@ function hud() {
     for (let x = -23; x <= 23; x++) ctx.lineTo(x, escortZ(x));
     ctx.stroke();
   }
-  for (const [x, z] of padsFor(room.map))
+  if (!port || slice === .85) for (const [x, z] of padsFor(room.map))
     ctx.fillRect(x - 0.65, z - 0.65, 1.3, 1.3);
   if (frame.object) {
     ctx.save();

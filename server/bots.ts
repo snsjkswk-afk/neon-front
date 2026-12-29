@@ -9,7 +9,7 @@ import {
   hotspot,
 } from "../shared/world.ts";
 import { portCell, portRoute } from "./portNav.ts";
-import { lookout } from "../shared/sunset.ts";
+import { lookout, portZones } from "../shared/sunset.ts";
 // Walkable square cells with shared edge links. Restrict bots to the upper deck.
 const meshes = new Map();
 function navigation(p) {
@@ -127,6 +127,29 @@ function departure(p) {
     z: Math.max(-limit, Math.min(limit, p.exitLane)),
   };
 }
+// Keep one route per squad slot for a full approach. A patrol switches ends
+// only after the squad has had time to reach the raised and underground paths.
+function portPatrol(p, ticks) {
+  const wave = Math.floor(ticks / 540);
+  const side = p.team ? 1 : -1;
+  const role = (p.seed + wave) % 8;
+  switch (role) {
+    case 0:
+      return lookout[p.team];
+    case 1:
+      return [-side * 7, -3.2, 15];
+    case 2:
+      return wave % 2 ? [15, 3.6, 11] : lookout[2];
+    case 3:
+      return [side * 8.5, 0, -19];
+    case 4:
+      return side < 0 ? [-11, 0.18, 28] : [6.5, 0, 23];
+    default: {
+      const [x, z] = portZones[role - 5];
+      return [x, 0, z];
+    }
+  }
+}
 export function think(r, p) {
   if (r.mode === "TRAIN") {
     p.u.fire = false;
@@ -201,10 +224,7 @@ export function think(r, p) {
       x += 1.95 * Math.cos(angle);
       z += 1.95 * Math.sin(angle);
     } else if (port) {
-      // Send one pair through the cellars and rotate balcony/clock sentries.
-      const role = (p.seed + Math.floor(r.ticks / 360)) % 8;
-      if (role < 4) [x, y, z] = lookout[role];
-      else [x,z] = zones[role % 3];
+      [x, y, z] = portPatrol(p, r.ticks);
     } else if (Math.random() < 0.5) {
       x = (Math.random() - 0.5) * 44;
       z = Math.random() * 20 - 13;
@@ -217,7 +237,13 @@ export function think(r, p) {
     p.path.pop();
     n = p.path.at(-1);
   }
-  const walk = n ? Math.atan2(n.x - p.x, p.z - n.z) : p.a;
+  // Once on a balcony or at an entrance, watch the approach into town.
+  const watch = port && !order && !n && !r.object && hot < 0 && r.mode !== "ZONE";
+  const walk = n
+    ? Math.atan2(n.x - p.x, p.z - n.z)
+    : watch
+      ? Math.atan2(-p.x, p.z)
+      : p.a;
   let q = p.target;
   u.fire = false;
   u.a = walk;
@@ -272,10 +298,18 @@ export function think(r, p) {
     dx += weight * (d ? (p.x - other.x) / d : Math.cos(p.seed));
     dz += weight * (d ? (p.z - other.z) / d : Math.sin(p.seed));
   }
-  const scale = Math.max(1, Math.hypot(dx, dz) / (speed ? speed * (port && !exit ? .48 : .85) : .45));
+  // On narrow stairs prioritize the path after a stalled step.
+  const steering = port && !exit ? (p.stuck > 4 ? 0.1 : 0.48) : 0.85;
+  const scale = Math.max(
+    1,
+    Math.hypot(dx, dz) / (speed ? speed * steering : 0.45),
+  );
   u.f += (dx * Math.sin(u.a) - dz * Math.cos(u.a)) / scale;
   u.r += (dx * Math.cos(u.a) + dz * Math.sin(u.a)) / scale;
-  p.stuck = p.x === p.lx && p.z === p.lz ? p.stuck + 1 : 0;
+  const stopped = port
+    ? n && Math.hypot(p.x - p.lx, p.z - p.lz) < 0.019
+    : p.x === p.lx && p.z === p.lz;
+  p.stuck = stopped ? p.stuck + 1 : 0;
   p.lx = p.x;
   p.lz = p.z;
 }

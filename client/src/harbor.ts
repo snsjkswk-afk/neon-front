@@ -553,13 +553,15 @@ export function harbor(scene) {
     if (!home && !districts.has(id)) districts.set(id, build(id));
     for (const [k, d] of districts) d.map.visible = k === id && !home;
     const active = districts.get(id);
-    if (port) active.detail(cam.position, quality);
+    if (port) active.detail(cam, quality, t);
     active?.vehicle.position.set(
       city ? ((t * 9) % 112) - 56 : ((t * 6) % 164) - 104,
       city ? 8.04 : 1.25,
       city ? -26 : 28,
     );
-    sea.visible = !city;
+    // The port renders its own water. Shade ocean and sky after opaque streets.
+    sea.visible = !city && !port;
+    sky.renderOrder = port ? 2 : 0;
     town.visible = !ice && !port;
     sun.color.set(port ? 0xffca8a : ice ? 0xc5ecff : city ? 0xfbb2ef : 0xffd4a3);
     rotors.forEach((o) => (o.visible = !port && !ice && !city && !night));

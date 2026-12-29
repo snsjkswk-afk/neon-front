@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { begin, spawn, step } from "../server/match.ts";
+import { obscured } from "../client/src/portSight.ts";
 import { portRoute } from "../server/portNav.ts";
 import { move, trace } from "../shared/world.ts";
 import {
@@ -137,6 +138,180 @@ test("日落港湾 / 侧门、前后门、二楼射窗通透，窗垛与地下�
   assert.ok(distance(-17, 3.6, -6, [0, 0, 1]) < 1);
   assert.ok(distance(0, -3.2, 15, [0, 1, 0]) < 1.5);
 });
+const routes = [
+  [-30, 0, -25],
+  [30, 0, -25],
+  [31, 3.6, -21], // council and hotel
+  [-37, 0, 26],
+  [36, 0, 26],
+  [-11, 0.18, 28], // warehouse, fish market and boat
+  [15, 0, 11],
+  [15, 3.6, 11],
+  [6, 3.6, 8.5], // restaurant and high crossing
+  ...lookout,
+  ...portZones.map(([x, z]) => [x, 0, z]),
+];
+for (const side of [-1, 1]) {
+  test("日落港湾 / 从庭院往返 16 处街区和楼层 " + side, () => {
+    for (const point of routes) {
+      walk([side * portSpawn, 0, 0], point);
+      // The nearest return node on the half-metre navigation grid.
+      walk(point, [side * 38, 0, 0]);
+    }
+  });
+  test("日落港湾 / 海岸横街可从正面进出装卸门 " + side, () => {
+    const p = { map, x: 37 * side, y: 0, z: 21.65, ground: true, v: 0 };
+    for (const a of [Math.PI, 0]) {
+      for (let i = 0; i < 28; i++) move(p, { a, f: 1, r: 0 }, 1 / 30);
+      assert.ok(a ? p.z > 26 : p.z < 22.2, JSON.stringify(p));
+    }
+  });
+  test("日落港湾 / 从门廊滑铲或冲刺均能进入集市 " + side, () => {
+    for (const dash of [true, false]) {
+      const a = (-side * Math.PI) / 2;
+      const p = {
+        map,
+        x: 29 * side,
+        y: 0,
+        z: 0,
+        ground: true,
+        v: 0,
+        pace: 1,
+        slide: 0,
+        dashWait: dash ? 120 : 0,
+        dashAngle: a,
+      };
+      for (let i = 0; i < 28; i++) {
+        move(p, { a, f: 1, r: 0, run: true, low: !dash && i < 16 }, 1 / 30);
+        if (i === 0 && !dash) assert.ok(p.slide > 0);
+        if (p.dashWait) p.dashWait--;
+      }
+      assert.ok(Math.abs(p.x) < 22 && p.y === 0);
+    }
+  });
+}
+test("日落港湾 / 酒架打断长直线，连桥上下挡弹，旅馆可架枪", () => {
+  const range = (x, y, z, dir) => trace({ map, x, y, z }, dir, []).dist;
+  assert.ok(range(-14, -3.2, 15, [1, 0, 0]) < 9);
+  assert.ok(range(9, 0, 8.4, [0, 1, 0]) < 1.8);
+  assert.ok(range(9, 3.6, 8.4, [0, -1, 0]) < 1.8);
+  assert.ok(range(30, 3.6, -21, [0, 0, 1]) > 12);
+});
+test("日落港湾 / 从东侧台阶到钟楼连桥，再下西阶", () => {
+  const p = { map, x: 22.7, y: 0, z: 6.45, v: 0, ground: true };
+  for (const [a, n] of [
+    [-Math.PI / 2, 55],
+    [Math.PI, 10],
+    [-Math.PI / 2, 127],
+  ]) {
+    for (let i = 0; i < n; i++) move(p, { a, f: 1, r: 0 }, 1 / 30);
+    if (n !== 127) assert.equal(p.y, 3.6);
+  }
+  assert.ok(p.x < -11.6 && p.y === 0, JSON.stringify(p));
+});
+
+test("日落港湾 / 两队 AI 离开庭院后分散到钟楼、海岸、地下和北街", () => {
+  const r = open("TDM");
+  // Isolate routing from eliminations while keeping normal sight and squad avoidance.
+  for (const p of r.ps) p.hp = 100000;
+  for (let i = 0; i < 360; i++) step(r);
+  for (const team of [0, 1]) {
+    const squad = r.ps.filter((p) => p.bot && p.team === team);
+    assert.ok(squad.every((p) => Math.abs(p.x) < 32));
+    assert.ok(squad.some((p) => p.y < -2));
+    assert.ok(squad.some((p) => p.y > 3 && p.z > 5));
+    assert.ok(squad.some((p) => p.z > 19));
+    assert.ok(squad.some((p) => p.z < -14));
+  }
+});
+test("日落港湾 / 两侧 C 门可步行和冲刺穿过，门柱与后方货箱仍挡弹", () => {
+  for (const side of [-1, 1]) {
+    const x = 26 * side;
+    const distance = (dx) =>
+      trace({ map, x: x + dx, y: 0, z: 15 }, [0, 0, 1], []).dist;
+    assert.ok(distance(0) >= 10 && distance(0) < 11);
+    assert.ok(distance(2.5) < 6 && distance(-2.5) < 6);
+    for (const a of [0, Math.PI]) {
+      const start = a ? 18 : 24;
+      const p = {
+        map,
+        x,
+        y: 0,
+        z: start,
+        ground: true,
+        v: 0,
+        dashWait: 120,
+        dashAngle: a,
+      };
+      for (let i = 0; i < 15; i++) {
+        move(p, { a, f: 1, r: 0 }, 1 / 30);
+        p.dashWait--;
+      }
+      assert.ok(a ? p.z > 23 : p.z < 19);
+      walk([x, 0, start], [x, 0, a ? 24 : 18]);
+    }
+    assert.ok(portRoute({ x, y: 0, z: 15 }, x, 24).length <= 18);
+  }
+});
+
+test("日落港湾 / 渡船甲板横穿两端，靠海货物不再叠放", () => {
+  for (const side of [-1, 1]) {
+    const p = { map, x: -11 + side * 4, y: 0.18, z: 27.6, ground: true, v: 0 };
+    for (let i = 0; i < 24; i++) move(p, { a: Math.PI, f: 1, r: 0 }, 1 / 30);
+    assert.ok(p.z > 29.1 && p.z < 29.6 && Math.abs(p.y - 0.18) < 0.001);
+    assert.ok(trace({ ...p, low: true }, [0, 0, 1], []).dist < 1);
+    walk([p.x, 0.18, 29], [-11, 0.18, 28]);
+  }
+});
+
+test("日落港湾 / 连桥转角挡住直冲，左转后仍能上桥", () => {
+  const p = {
+    map,
+    x: 22.5,
+    y: 0,
+    z: 6.45,
+    ground: true,
+    v: 0,
+    dashAngle: -Math.PI / 2,
+    dashWait: 0,
+  };
+  const advance = (a, n) => {
+    for (let i = 0; i < n; i++) {
+      move(p, { a, f: 1, r: 0 }, 1 / 30);
+      if (p.dashWait) p.dashWait--;
+    }
+  };
+  advance(-Math.PI / 2, 54);
+  p.dashWait = 120;
+  advance(-Math.PI / 2, 18);
+  assert.ok(p.x > 10.9 && p.x < 12 && p.y === 3.6);
+  advance(Math.PI, 10);
+  advance(-Math.PI / 2, 55);
+  assert.ok(Math.abs(p.x) < 1 && Math.abs(p.y - 3.6) < 1e-6 && p.ground);
+});
+
+test("日落港湾 / 遮挡剔除保留墙边露出的物件、两侧门洞和酒窖楼梯视野", () => {
+  const eye = { x: -20, y: 1.55, z: 0 };
+  const min = { x: -8, y: 0.5, z: -1.55 };
+  const max = { x: -7, y: 2, z: -1.2 };
+  assert.ok(obscured(eye, { min, max }));
+  assert.ok(!obscured(eye, { min, max: { ...max, z: 5 } }));
+  for (const x of [-26, 26]) {
+    assert.ok(
+      !obscured(
+        { x, y: 1.55, z: 15 },
+        {
+          min: { x: x - 0.5, y: 0, z: 23.5 },
+          max: { x: x + 0.5, y: 2, z: 24.5 },
+        },
+      ),
+    );
+  }
+  const above = { min: { x: 5, y: 1, z: 3 }, max: { x: 7, y: 2, z: 3.5 } };
+  assert.ok(!obscured({ x: 6, y: -1.65, z: 11 }, above));
+  assert.ok(obscured({ x: -4, y: -1.65, z: 10 }, above));
+});
+
 test("日落港湾 / 训练场出生即可瞄准多个靶位", () => {
   const r = open("TRAIN");
   const p = r.ps[0];
