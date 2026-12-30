@@ -5,6 +5,7 @@ import {
   rallyLifetime,
   rallyCooldown,
   move,
+  alignStairs,
   padsFor,
   layout,
   zonesFor,
@@ -958,6 +959,7 @@ socket.on("frame", (f) => {
       oz = p.z;
     fields.forEach((k, i) => (p[k] = arr[i]));
     if (p === me) {
+      const serverX = p.x, serverZ = p.z;
       if (
         !first &&
         !last &&
@@ -990,6 +992,8 @@ socket.on("frame", (f) => {
         p.x += (ox - p.x) * 0.32;
         p.z += (oz - p.z) * 0.32;
       }
+      if (!p.dead && (p.x !== serverX || p.z !== serverZ))
+        alignStairs(p, serverX, serverZ);
       if (p.reload === 42 || p.reload === 41) tone(260, 0.37);
       if (first || p.hp !== oldhp || !!last !== !!p.dead) {
         const injury = !p.dead && p.hp > 0 ? Math.max(0, (50 - p.hp) / 50) : 0;

@@ -345,8 +345,8 @@ export function neighbourhood(o, detail, sign) {
   for (const z of [6.03, 6.49])
     for (const s of [-1, 1])
       box(o, chalk, 10.71, 4.03 + s * 0.107, z, 0.028, 0.095, 0.37).rotation.x = s * 0.73;
-  box(o, ink, 10.59, 4.54, 6.3, 0.18, 0.07, 1.56);
-  box(o, ink, 11.93, 4.54, 5.6, 2.54, 0.07, 0.18);
+  box(o, ink, 10.59, 4.54, 6.215, 0.18, 0.07, 1.73);
+  box(o, ink, 11.93, 4.54, 5.43, 2.54, 0.07, 0.18);
   // Restaurant, rooftop pergola and a wrought-iron parapet on the crossing.
   awning(o, 16.6, 2.87, 14.46, 7, wine);
   sign(o, "CAFFÈ   MARE", 16.6, 3.32, 14.12, 5.86, 0.51, 0, "#ffedce", "#883025");
@@ -361,11 +361,11 @@ export function neighbourhood(o, detail, sign) {
     for (let i = 0; i < extent * 2; i++)
       box(detail, ink, 2.7 + i * 0.5, 4.11, z, 0.053, 0.73, 0.054);
   }
-  box(o, oak, 18.96, 1.27, 10.75, 1.32, 0.134, 4.7);
+  box(o, oak, 18.96, 1.27, 9.875, 1.32, 0.134, 3.35);
   for (let i = 0; i < 4; i++) {
-    box(o, wood, 19.36, 1.83 + i * 0.38, 10.8, 0.49, 0.08, 3.79);
+    box(o, wood, 19.36, 1.83 + i * 0.38, 9.875, 0.49, 0.08, 3.1);
     for (let j = 0; j < 10; j++)
-      tube(detail, [green, wine, teal][j % 3], 19.32, 2 + i * 0.38, 9.17 + j * 0.36, 0.126, 0.254);
+      tube(detail, [green, wine, teal][j % 3], 19.32, 2 + i * 0.38, 8.525 + j * 0.3, 0.126, 0.254);
   }
   sign(o, "ESPRESSO    /    2.50", 17.49, 2.22, 8.29, 2.97, 0.62, 0, "#eff4da", "#243b39");
 }

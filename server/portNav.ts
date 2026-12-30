@@ -1,4 +1,5 @@
 import { portSize, sunset } from "../shared/sunset.ts";
+import { floorTop } from "../shared/world.ts";
 
 // Half-metre cells, with a separate node for each floor in the same column.
 // Only intentional walking surfaces become destinations. Do not route through props.
@@ -22,10 +23,10 @@ function build() {
           Math.abs(floor.z - z) >= floor.d / 2 + 0.34
         )
           continue;
-        const y = floor.y + floor.h / 2;
+        const y = floorTop(floor, x, z);
         if (
           stack.some(
-            (b) => b.y + b.h / 2 > y + 0.001 && b.y - b.h / 2 < y + 1.86,
+            (b) => floorTop(b, x, z) > y + 0.001 && b.y - b.h / 2 < y + 1.86,
           )
         )
           continue;

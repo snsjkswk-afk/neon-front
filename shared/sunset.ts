@@ -58,7 +58,7 @@ export function districtName(x: number, y: number, z: number) {
   if (z > 18 && z < 23 && Math.abs(Math.abs(x) - 26) < 4)
     return x < 0 ? "西码头门" : "东码头门";
   if (z > 18) return x > 8 ? "灯塔栈桥" : x < -8 ? "渔船码头" : "海岸长廊";
-  if (x > 13 && x < 20 && z > 7.8 && z <= 14) return "滨海餐厅";
+  if (x > 13 && x < 20 && z > 7.8 && z <= (x > 16 ? 12 : 14)) return "滨海餐厅";
   if (z > 11) return Math.abs(x) > 16 ? "酒窖入口" : "酒窖石桥";
   if (z > 4)
     return Math.abs(x) < 5 ? (y > 2.6 ? "钟楼瞭望台" : "钟楼拱廊") : "咖啡街";
@@ -74,6 +74,10 @@ function put(
   base = 0,
 ) {
   sunset.push({ k, x, z, w, d, h, y: base + h / 2 });
+}
+// Uphill is the sign along the short axis of each 0.5 m tread.
+function tread(x: number, z: number, w: number, d: number, h: number, uphill: number, base = 0) {
+  sunset.push({ k: "step", x, z, w, d, h, y: base + h / 2, uphill });
 }
 // Below-grade wine vault with two lateral ramps and a third stair from the market.
 put("slab", 0, -14, 84, 36, 1, -1);
@@ -93,8 +97,8 @@ for (const s of [-1, 1]) {
 put("stone", 0, 18, 48, 0.1, 2.3, -3.2);
 for (let i = 0; i < 16; i++) {
   for (const s of [-1, 1])
-    put("step", s * (23.75 - 0.5 * i), 15, 0.5, 6, (16 - i) * 0.2, -3.2);
-  put("step", 6, 4.25 + i * 0.5, 4, 0.5, (16 - i) * 0.2, -3.2);
+    tread(s * (23.75 - 0.5 * i), 15, 0.5, 6, (16 - i) * 0.2, s, -3.2);
+  tread(6, 4.25 + i * 0.5, 4, 0.5, (16 - i) * 0.2, -1, -3.2);
 }
 for (const s of [-1, 1]) {
   put("rim", s * 42, 0, 0.45, 64, 3.5, -0.25);
@@ -142,7 +146,7 @@ for (const s of [-1, 1]) {
   put("rail", s * 17.6, -9.57, 7.85, 0.16, 0.88, 3.6);
   put("bench", s * 12, -12.2, 1.9, 1, 1);
   for (let i = 0; i < 18; i++)
-    put("step", s * (21.55 - 0.5 * i), -11.4, 0.5, 3.2, (i + 1) * 0.2);
+    tread(s * (21.55 - 0.5 * i), -11.4, 0.5, 3.2, (i + 1) * 0.2, -s);
   // Low archways between both lateral entrances and the nave.
   put("chapel", s * 7, -23.95, 0.68, 7.1, 8);
   put("chapel", s * 7, -15.95, 0.68, 4.1, 8);
@@ -178,7 +182,7 @@ put("deck", 0, 7.6, 5.2, 3.95, 0.35, 3.25);
 put("tower", 0, 5.55, 5.2, 2.75, 9.4, 3.6);
 put("rail", 0, 10.84, 5.2, 0.32, 1, 3.6);
 for (let i = 0; i < 18; i++)
-  put("step", -11.35 + i * 0.5, 8.4, 0.5, 2.45, (i + 1) * 0.2);
+  tread(-11.35 + i * 0.5, 8.4, 0.5, 2.45, (i + 1) * 0.2, 1);
 // A: the council hall and the inn share an arcade, not a solid footprint.
 for (const side of [-1, 1]) {
   const x = 30 * side,
@@ -208,7 +212,8 @@ put("deck", 33.25, -22.2, 2.5, 5.6, 0.32, 3.28);
 put("deck", 33, -30.25, 2, 2.5, 2);
 put("rail", 31.93, -26.85, 0.14, 3.4, 0.88, 3.6);
 put("rail", 30, -19.5, 9, 0.22, 1, 3.6);
-put("rail", 29.55, -28.44, 5.2, 0.15, 0.88, 3.6);
+// Stop flush with the side rail at x=32, clear of the upper flight.
+put("rail", 29.475, -28.44, 5.05, 0.15, 0.88, 3.6);
 for (const dx of [-3.05, 0, 3.05])
   put("inn", 30 + dx, -22.25, 0.6, 0.55, 3.4, 3.6);
 put("inn", 30, -22.25, 9, 0.5, 0.68, 6.32);
@@ -216,9 +221,9 @@ put("inn", 30, -26.25, 0.3, 3.2, 3.4, 3.6);
 put("bench", 28.45, -27.35, 1.45, 1.8, 0.62, 3.6);
 put("inn", 30, -28.4, 9, 6.8, 2.9, 7.28);
 for (let i = 0; i < 10; i++)
-  put("step", 27.25 + 0.5 * i, -30.25, 0.5, 2.5, (i + 1) * 0.2);
+  tread(27.25 + 0.5 * i, -30.25, 0.5, 2.5, (i + 1) * 0.2, 1);
 for (let i = 0; i < 8; i++)
-  put("step", 33, -28.75 + 0.5 * i, 2, 0.5, 2 + (i + 1) * 0.2);
+  tread(33, -28.75 + 0.5 * i, 2, 0.5, 2 + (i + 1) * 0.2, 1);
 
 // C: through-doors under the warehouse rafters and an open fish auction.
 for (const s of [-1, 1]) {
@@ -256,23 +261,25 @@ put("vintner", -11.5, 17.35, 2.2, 1.2, 2.58, -3.2);
 put("deck", 7.9, 8.32, 10.6, 2.64, 0.32, 3.28);
 put("rail", 6.62, 7.07, 8, 0.14, 0.86, 3.6);
 put("rail", 7.9, 9.57, 10.6, 0.14, 0.86, 3.6);
-put("deck", 11.86, 6.28, 2.68, 1.5, 0.32, 3.28);
+put("deck", 11.86, 6.195, 2.68, 1.67, 0.32, 3.28);
 // Return the parapet around the exposed landing, preserving the left turn.
-put("rail", 10.59, 6.3, 0.14, 1.54, 0.86, 3.6);
-put("rail", 11.93, 5.6, 2.54, 0.14, 0.86, 3.6);
+put("rail", 10.59, 6.215, 0.14, 1.71, 0.86, 3.6);
+put("rail", 11.93, 5.43, 2.54, 0.14, 0.86, 3.6);
 for (let i = 0; i < 18; i++)
-  put("step", 21.95 - i * 0.5, 6.45, 0.5, 1.9, (i + 1) * 0.2);
+  tread(21.95 - i * 0.5, 6.45, 0.5, 1.9, (i + 1) * 0.2, -1);
 put("deck", 16.6, 11, 7, 6.32, 0.32, 3.28);
 put("rail", 16.6, 14, 6.85, 0.22, 0.94, 3.6);
 put("rail", 19.95, 11, 0.2, 6, 0.94, 3.6);
 put("rail", 16.6, 7.93, 6.7, 0.18, 0.94, 3.6);
 put("rail", 13.25, 12, 0.2, 4, 0.94, 3.6);
 put("parasol", 17.4, 11.55, 2, 2, 1, 3.6);
-put("bar", 18.95, 10.75, 1.1, 4.6, 1.26);
+// The terrace can overhang the cellar, but its ground-floor walls and
+// counter must stay on the street slab (z <= 12), clear of the east stairs.
+put("bar", 18.95, 9.875, 1.1, 3.25, 1.26);
 put("cafe", 17.5, 8, 4.5, 0.5, 3.28);
-put("cafe", 19.7, 11, 0.5, 6, 3.28);
+put("cafe", 19.7, 10, 0.5, 4, 3.28);
 put("cafe", 14, 13.7, 1.4, 0.5, 3.28);
-put("cafe", 18.5, 13.7, 2.4, 0.5, 3.28);
+put("cafe", 18.5, 11.75, 2.4, 0.5, 3.28);
 put("pulpit", 4.65, -20.94, 1.4, 0.9, 1.24);
 put("scooter", -23.9, 7.78, 0.78, 1.46, 1.08);
 put("scooter", 23.92, -11, 0.76, 1.66, 1.08);

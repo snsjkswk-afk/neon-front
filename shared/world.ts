@@ -8,6 +8,7 @@ export type Block = {
   h: number;
   d: number;
   k: string;
+  uphill?: number;
 };
 export const blocks: Block[] = [];
 function solid(
@@ -221,11 +222,51 @@ const cityPads = [
 export const padsFor = (map?: string) => (map === "日落" ? portPads : map === "天际都市" ? cityPads : pads);
 export const dashCooldown = 120;
 export const dashTicks = 7;
+const radius = 0.34;
+function overlaps(b: Block, x: number, z: number) {
+  return Math.abs(x - b.x) < b.w / 2 + radius &&
+    Math.abs(z - b.z) < b.d / 2 + radius;
+}
+
+// Only locomotion uses the slope. Shots and rendering keep the solid treads.
+// The leading edge of the player's footprint meets each riser first.
+export function floorTop(b: Block, x: number, z: number) {
+  const top = b.y + b.h / 2;
+  if (!b.uphill) return top;
+  const along = b.w < b.d ? x - b.x : z - b.z;
+  const run = Math.min(b.w, b.d);
+  const left = run / 2 - radius - along * b.uphill;
+  return top - 0.2 * clamp(left / run, 0, 1);
+}
+
+// After horizontal prediction and smoothing, a snapshot's original Y may
+// be several treads behind. Only reproject grounded movement on this slope.
+export function alignStairs(p: any, fromX: number, fromZ: number) {
+  if (p.map !== "日落" || !p.ground || p.v) return;
+  const tolerance = 0.001 + 0.4 * Math.hypot(p.x - fromX, p.z - fromZ);
+  let height = -Infinity;
+  let onFlight = false;
+  for (const b of sunset) {
+    if (!b.uphill && b.k !== "slab" && b.k !== "deck") continue;
+    if (b.uphill && overlaps(b, fromX, fromZ) &&
+        Math.abs(floorTop(b, fromX, fromZ) - p.y) < 0.001) onFlight = true;
+    if (!overlaps(b, p.x, p.z)) continue;
+    const top = floorTop(b, p.x, p.z);
+    if (Math.abs(top - p.y) > tolerance) continue;
+    if (b.uphill) onFlight = true;
+    height = Math.max(height, top);
+  }
+  if (onFlight && height > -Infinity) p.y = height;
+}
+
 export function move(p: any, u: any, dt: number) {
   const rushing = p.dashWait > dashCooldown - dashTicks;
-  // Limit each dash step to 0.6 units, as on the 30 Hz server. A 50 ms
-  // client frame can otherwise skip a thin rail or miss it in the near list.
-  if (rushing && dt > 1 / 30) {
+  // Keep fast movement within one 0.5 m tread per collision check.
+  const port = p.map === "日落";
+  if (
+    (rushing && dt > (port ? 1 / 36 : 1 / 30)) ||
+    (port && dt > 1 / 27 && u.low && (p.slide || u.run))
+  ) {
     move(p, u, dt / 2);
     move(p, u, dt / 2);
     return;
@@ -292,23 +333,24 @@ export function move(p: any, u: any, dt: number) {
     (b) =>
       Math.abs(p.x - b.x) < b.w / 2 + 1 && Math.abs(p.z - b.z) < b.d / 2 + 1,
   );
+  const followStairs = port && p.ground && p.v <= 0 &&
+    near.some((b) => b.uphill && overlaps(b, p.x, p.z) &&
+      Math.abs(floorTop(b, p.x, p.z) - p.y) < 0.001);
   for (let [ax, d] of [
     ["x", v * (Math.cos(a) * u.r + Math.sin(a) * u.f)],
     ["z", v * (Math.sin(a) * u.r - Math.cos(a) * u.f)],
   ] as const) {
     const old = p[ax];
+    const oldY = p.y;
     p[ax] += d;
     for (const b of near) {
-      if (
-        Math.abs(p.x - b.x) >= b.w / 2 + 0.34 ||
-        Math.abs(p.z - b.z) >= b.d / 2 + 0.34 ||
-        p.y >= b.y + b.h / 2 - 0.0001 ||
-        p.y + h <= b.y - b.h / 2
-      )
-        continue;
-      if (b.y + b.h / 2 - p.y <= 0.23) p.y = b.y + b.h / 2;
+      if (!overlaps(b, p.x, p.z) || p.y + h <= b.y - b.h / 2) continue;
+      const top = floorTop(b, p.x, p.z);
+      if (p.y >= top - 0.0001) continue;
+      if (top - p.y <= 0.23) p.y = top;
       else {
         p[ax] = old;
+        p.y = oldY;
         break;
       }
     }
@@ -316,17 +358,18 @@ export function move(p: any, u: any, dt: number) {
   const limit = bounds(p.map);
   p.x = clamp(p.x, .6 - limit.x, limit.x - .6);
   p.z = clamp(p.z, .6 - limit.z, limit.z - .6);
+  const canDescend = port && p.ground && p.v <= 0;
   p.ground = false;
   let y = p.y + p.v * dt;
   for (const b of near) {
-    if (
-      Math.abs(p.x - b.x) >= b.w / 2 + 0.34 ||
-      Math.abs(p.z - b.z) >= b.d / 2 + 0.34
-    )
-      continue;
-    const top = b.y + b.h / 2,
+    if (!overlaps(b, p.x, p.z)) continue;
+    const top = floorTop(b, p.x, p.z),
       bottom = b.y - b.h / 2;
-    if (p.y >= top - 0.001 && y <= top) {
+    // Follow a descending flight, including its last tread, but never
+    // pull a jumping player down or attach to a floor across a real drop.
+    const descend = canDescend && !p.ground && (b.uphill || followStairs) &&
+      p.y - top <= 0.23;
+    if (p.y >= top - 0.001 && (y <= top || descend)) {
       y = top;
       p.v = 0;
       p.ground = true;
