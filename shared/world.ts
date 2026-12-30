@@ -231,8 +231,7 @@ const radius = 0.34;
 // identically on the server and in prediction. Include the 1.25 m vault probe.
 const grids = new WeakMap<Block[], Map<number, Block[]>>();
 const cell = (v: number) => Math.floor(v / 4);
-export function nearby(map: string | undefined, x: number, z: number) {
-  const solids = layout(map);
+function spatialGrid(solids: Block[]) {
   let grid = grids.get(solids);
   if (!grid) {
     grid = new Map();
@@ -249,7 +248,11 @@ export function nearby(map: string | undefined, x: number, z: number) {
     }
     grids.set(solids, grid);
   }
-  return grid.get(cell(x) + cell(z) * 1024) ?? solids;
+  return grid;
+}
+export function nearby(map: string | undefined, x: number, z: number) {
+  const solids = layout(map);
+  return spatialGrid(solids).get(cell(x) + cell(z) * 1024) ?? solids;
 }
 function overlaps(b: Block, x: number, z: number) {
   return Math.abs(x - b.x) < b.w / 2 + radius &&
@@ -425,15 +428,43 @@ export function ray(x: number, y: number, z: number, dir: number[], b: Block) {
   }
   return lo;
 }
-export function trace(p: any, dir: number[], players: any[]) {
-  let dist = 90,
-    hit = null;
+// Traverse the projected ray in cell order. The padded buckets include both
+// sides of exact edge/corner hits. Only the slab test decides a collision.
+function wallDistance(p: any, y: number, dir: number[]) {
+  const grid = spatialGrid(layout(p.map));
+  const dx = dir[0], dz = dir[2];
+  const sx = Math.sign(dx), sz = Math.sign(dz);
+  let i = cell(p.x), j = cell(p.z);
+  const stepX = dx ? 4 / Math.abs(dx) : Infinity;
+  const stepZ = dz ? 4 / Math.abs(dz) : Infinity;
+  let tx = dx ? ((i + Number(dx > 0)) * 4 - p.x) / dx : Infinity;
+  let tz = dz ? ((j + Number(dz > 0)) * 4 - p.z) / dz : Infinity;
+  let dist = 90;
+  // Unit rays cross at most 34 boundaries. Fall back for non-unit callers.
+  for (let n = 0; n < 36; n++) {
+    const bucket = grid.get(i + j * 1024);
+    if (bucket) for (const b of bucket)
+      dist = Math.min(dist, ray(p.x, y, p.z, dir, b));
+    if (Math.min(tx, tz) >= dist) return dist;
+    if (tx < tz) {
+      i += sx;
+      tx += stepX;
+    } else {
+      j += sz;
+      tz += stepZ;
+    }
+  }
   for (const b of layout(p.map))
-    dist = Math.min(dist, ray(p.x, eye(p), p.z, dir, b));
+    dist = Math.min(dist, ray(p.x, y, p.z, dir, b));
+  return dist;
+}
+export function trace(p: any, dir: number[], players: any[]) {
+  const y = eye(p);
+  let dist = wallDistance(p, y, dir), hit = null;
   for (const q of players) {
     if (q === p || q.dead || q.off) continue;
     const h = q.low ? 1.25 : 1.86;
-    const d = ray(p.x, eye(p), p.z, dir, {
+    const d = ray(p.x, y, p.z, dir, {
       x: q.x,
       y: q.y + h / 2,
       z: q.z,
