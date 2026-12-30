@@ -8,6 +8,7 @@ const server = spawn(process.execPath, ["server/index.ts"], {
 });
 const clients = [];
 const timer = setTimeout(() => {
+  console.error("16-client timeout", clients.length, clients[0]?.room?.phase, clients[0]?.room?.scores);
   server.kill();
   process.exit(1);
 }, 50000);
@@ -38,6 +39,8 @@ try {
       create: !i,
       code,
       ai: false,
+      // Fixed aim needs a clear center lane. Sunset has covered spawns.
+      map: "天际都市",
       goal: 5,
       duration: 60,
     });
