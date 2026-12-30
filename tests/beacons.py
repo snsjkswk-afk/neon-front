@@ -33,14 +33,37 @@ try:
         page.select_option("#quickmap", value="天际都市")
         page.click('[data-act="play:BEACON"]')
         page.wait_for_selector('#top:has-text("信标争夺")')
+        page.evaluate("""() => {
+            const ammo = document.querySelector('#ammo');
+            const result = window.hudSample = {writes: 0, redundant: 0, frames: 0};
+            let last = ammo.innerHTML;
+            new MutationObserver(() => {
+                result.writes++;
+                if (ammo.innerHTML === last) result.redundant++;
+                last = ammo.innerHTML;
+            }).observe(ammo, {childList: true});
+            const start = performance.now();
+            requestAnimationFrame(function frame() {
+                result.frames++;
+                result.elapsed = performance.now() - start;
+                requestAnimationFrame(frame);
+            });
+        }""")
         page.mouse.click(576, 324)
         page.wait_for_function("() => document.querySelector('#top').innerText.includes('m ·')")
         if os.getenv("BEACON_SCREEN"):
             page.screenshot(path=os.environ["BEACON_SCREEN"])
+        for key in ("2", "3", "1"):
+            page.keyboard.press(key)
+            page.wait_for_function("""key => document.querySelector('#ammo .equipped')
+                ?.textContent.startsWith(key + ' ')""", arg=key, timeout=12000)
         for _ in range(160):
             if scores and pickups:
                 break
             page.wait_for_timeout(250)
+        sample = page.evaluate("window.hudSample")
+        print("HUD", sample, "FPS", round(1000 * sample["frames"] / sample["elapsed"], 1))
+        assert sample["writes"] >= 3 and sample["redundant"] == 0
         print("Drops seen in frames", len(drops), "pickups", len(pickups), "score", scores[-1:], errors)
         assert drops and scores and any(p[1] for p in pickups) and not errors
         browser.close()

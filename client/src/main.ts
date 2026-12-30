@@ -29,7 +29,10 @@ import {
 } from "./finisher";
 let sample = 0;
 const $ = (id: string) => document.getElementById(id) as any;
-const show = (id, on = true) => ($(id).hidden = !on);
+const show = (id, on = true) => {
+  const el = $(id);
+  if (el.hidden !== !on) el.hidden = !on;
+};
 const opts = Object.assign(
   {
     name: "旅人" + Math.floor(1000 + Math.random() * 9000),
@@ -1260,6 +1263,46 @@ setInterval(() => {
   tap = false;
   u.reload = false;
 }, 1000 / 30);
+// Preserve child nodes (including animated shield indicators) on unchanged frames.
+const lastMarkup = new WeakMap<HTMLElement, string>();
+function hudMarkup(id: string, html: string) {
+  const el = $(id);
+  if (lastMarkup.get(el) === html) return;
+  el.innerHTML = html;
+  lastMarkup.set(el, html);
+}
+function hudText(id: string, text: string) {
+  const el = $(id);
+  if (el.textContent !== text) el.textContent = text;
+}
+
+// Cache only stationary geometry. Pads, objectives and contacts remain live.
+const terrainLayers = new WeakMap<object, HTMLCanvasElement>();
+function radarTerrain(map: string, scale: number) {
+  const solids = layout(map);
+  const cached = terrainLayers.get(solids);
+  if (cached) return cached;
+  const layer = document.createElement("canvas");
+  layer.width = 204;
+  layer.height = 144;
+  const ctx = layer.getContext("2d")!;
+  ctx.translate(102, 72);
+  ctx.scale(scale, scale);
+  for (const b of solids) {
+    if (b.k === "slab" || b.k === "roof" || b.k === "canopy" ||
+        (b.y - b.h/2 >= 2 && b.k !== "bridge" && b.k !== "platform")) continue;
+    ctx.fillStyle =
+      b.k === "bridge" || b.k === "step" || b.k === "platform"
+        ? "#69d2ff65"
+        : b.k === "ramp" || b.k === "tunnel"
+          ? "#283951"
+          : "#597491";
+    ctx.fillRect(b.x - b.w / 2, b.z - b.d / 2, b.w, b.d);
+  }
+  terrainLayers.set(solids, layer);
+  return layer;
+}
+
 function hud() {
   if (!frame || !me || me.hp == null) return;
   const { s, t, z, c } = frame,
@@ -1294,7 +1337,7 @@ function hud() {
           : "对方得分";
     objective = `<br><span class="objective">${"ABC"[i]} · ${distance}m　${state}　${hot.seconds}s → ${"ABC"[hot.next]}</span>`;
   }
-  $("top").innerHTML =
+  hudMarkup("top",
     (room.mode === "FFA"
       ? me.kills + "　" + time
       : '<span class="blue"><em>我方</em> ' +
@@ -1324,9 +1367,9 @@ function hud() {
           )
           .join("　")
       : "") +
-    "</small>";
+    "</small>");
   const timer = (ticks) => (Math.ceil(ticks / 3) / 10).toFixed(1) + " 秒";
-  $("health").innerHTML =
+  hudMarkup("health",
     '<span class="' +
     team(me) +
     '">' +
@@ -1356,7 +1399,7 @@ function hud() {
     (room.mode === "FFA"
       ? ""
       : "　 " + physical("KeyV").replace("Key", "") + " 集合") +
-    "</small>";
+    "</small>");
   const id = [me.kit, 4, 5][me.slot],
     g = gear[id];
   const keys = [1, 2, 3].map((i) => physical("Digit" + i).replace(/^(Digit|Key)/, ""));
@@ -1368,19 +1411,19 @@ function hud() {
       ? "冷却 " + timer(me.shieldWait)
       : selected ? "已选中 · 左键激活" : "就绪 · 选中后左键激活";
   const energy = me.reload ? "充能" : me.charge ? me.charge * 10 + "%" : me.energy;
-  $("ammo").innerHTML =
+  hudMarkup("ammo",
     (selected
       ? (me.shieldWait ? `按 ${keys[0]} 切回主装备<br>` : "")
       : `${g[6]}　${g[0]}　<b>${energy}</b> / ${g[3]}<br>`) +
     ["主装备", "闪光", "护盾"].map((name, i) =>
       `<span class="${i === me.slot ? "equipped" : ""}">${keys[i]} ${name}</span>`
     ).join("　") +
-    (me.dead ? "" : `<div id="shieldStatus" class="${state}"><kbd>${keys[2]}</kbd>护盾　${hint}</div>`);
+    (me.dead ? "" : `<div id="shieldStatus" class="${state}"><kbd>${keys[2]}</kbd>护盾　${hint}</div>`));
   show("recap", !!me.dead && !!defeatedBy);
-  $("recap").textContent =
-    "被 " + defeatedBy + " 淘汰　·　本局伤害 " + me.damage;
+  hudText("recap",
+    "被 " + defeatedBy + " 淘汰　·　本局伤害 " + me.damage);
   $("hud").classList.toggle("critical", !me.dead && me.hp <= 30);
-  $("notice").textContent =
+  hudText("notice",
     t < 0
       ? "准备　" + Math.ceil(-t / 30)
       : me.dead
@@ -1389,14 +1432,14 @@ function hud() {
           ? "点击锁定鼠标"
           : hot && t < 135
             ? "独占每秒 +1 · 争夺时暂停"
-            : award;
+            : award);
   $("hud").classList.toggle("zoom", id === 2 && zoom);
   $("cross").style.transform =
     "translate(-50%,-50%) scale(" +
     (zoom ? 0.76 : me.flash ? 1.3 : u.run ? 1.18 : 1) +
     ")";
   show("board", stats);
-  if (stats) $("standings").innerHTML = table();
+  if (stats) hudMarkup("standings", table());
   let ctx = $("radar").getContext("2d");
   ctx.clearRect(0, 0, 204, 144);
   ctx.save();
@@ -1404,22 +1447,14 @@ function hud() {
   const ext = bounds(room.map);
   const scale = Math.min(102 / ext.x, 72 / ext.z);
   ctx.scale(scale, scale);
-  $("place").hidden = !port;
+  show("place", port);
   const slice = me.y > 2.8 ? 4.35 : me.y < -0.45 ? -1.7 : 0.85;
   if (port) {
     const name = "日落港湾　/　" + districtName(me.x, me.y, me.z);
     if ($("place").textContent !== name) $("place").textContent = name;
     drawPortRadar(ctx, slice);
-  } else for (const b of layout(room.map)) {
-    if (b.k === "slab" || b.k === "roof" || b.k === "canopy" ||
-        (b.y - b.h/2 >= 2 && b.k !== "bridge" && b.k !== "platform")) continue;
-    ctx.fillStyle =
-      b.k === "bridge" || b.k === "step" || b.k === "platform"
-        ? "#69d2ff65"
-        : b.k === "ramp" || b.k === "tunnel"
-          ? "#283951"
-          : "#597491";
-    ctx.fillRect(b.x - b.w / 2, b.z - b.d / 2, b.w, b.d);
+  } else {
+    ctx.drawImage(radarTerrain(room.map, scale), -ext.x, -ext.z, ext.x * 2, ext.z * 2);
   }
   ctx.fillStyle = "#7cffdf";
   if (port && room.mode === "ESCORT") {
