@@ -30,7 +30,10 @@ try:
   for live in [True,False]:
    a.click('[data-act="scene"]')
    assert a.locator('#menu.live').count()==int(live)
-  click(a,'create');a.select_option('#difficulty','-1');a.select_option('#goal','5' if streak else '1');click(a,'make')
+  click(a,'create')
+  # This fixed-aim duel requires an open centre lane. Sunset has spawn cover.
+  a.select_option('#map','天际都市')
+  a.select_option('#difficulty','-1');a.select_option('#goal','5' if streak else '1');click(a,'make')
   a.wait_for_selector('h2:has-text("房间")')
   code=a.locator('h2').inner_text()[-6:]
   p=page(1);click(p,'join');p.fill('#code',code);click(p,'enter');click(p,'ready')
