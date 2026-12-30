@@ -9,6 +9,7 @@ import {
   dashCooldown,
 } from "../shared/world.ts";
 import { portSpawn, portTargets, escortZ } from "../shared/sunset.ts";
+import { collectBeacons, dropBeacon } from "./beacons.ts";
 export const empty = () => ({ f: 0, r: 0, a: 0, b: 0, slot: 0 });
 function spawnPoint(r, p, preferred, opening) {
   const side = p.team ? 1 : -1;
@@ -167,6 +168,7 @@ export function begin(r) {
     zones: [-1, -1, -1],
     cap: [0, 0, 0],
     winner: null,
+    beacons: r.mode === "BEACON" ? [] : undefined,
     object: ["CORE", "ESCORT"].includes(r.mode)
       ? { x: 0, z: 0, holder: null, team: -1 }
       : null,
@@ -222,6 +224,7 @@ export function sendState(r, s = null) {
     s: r.scores,
     z: r.zones,
     object: r.object,
+    beacons: r.beacons,
     contested: r.contested,
     c: r.cap,
     w: r.winner,
@@ -304,6 +307,7 @@ function resolveDamage(r, q, attackers) {
   p.streak++;
   p.best = Math.max(p.best, p.streak);
   p.score += 100;
+  if (r.beacons) dropBeacon(r, q);
   if (["TDM", "TIME", "TRAIN", "FUN"].includes(r.mode)) r.scores[p.team]++;
   for (const a of r.ps)
     if (a !== p && q.helpers[a.id] >= r.ticks - 180) {
@@ -491,6 +495,7 @@ export function step(r) {
     }
     if (r.mode === "ZONE" || r.mode === "HOT") capture(r);
     if (r.object) objective(r);
+    if (r.beacons?.length) collectBeacons(r);
     r.winner = winner(r);
     if (r.winner !== null) {
       r.phase = "end";

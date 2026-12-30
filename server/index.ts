@@ -43,6 +43,7 @@ function make(opt: any) {
     gravity: one(opt.gravity, [12, 8, 16]),
     mode: one(opt.mode, [
       "TDM",
+      "BEACON",
       "ZONE",
       "FFA",
       "HOT",
@@ -64,6 +65,7 @@ function make(opt: any) {
   if (r.mode === "TRAIN")
     Object.assign(r, { private: true, ai: true, goal: 9999, duration: 600 });
   if (r.mode === "TIME") r.duration = 60;
+  if (r.mode === "BEACON" && opt.goal == null) r.goal = 20;
   rooms.set(code, r);
   r.lobby = () =>
     r.emit("room", {
@@ -150,6 +152,7 @@ io.on("connection", (s) => {
     } else {
       const quickMode = one(o.mode, [
         "TDM",
+        "BEACON",
         "ZONE",
         "FFA",
         "HOT",

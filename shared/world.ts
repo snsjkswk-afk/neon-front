@@ -183,6 +183,10 @@ export const zones = [
 export const zonesFor = (map?: string) => map === "日落" ? portZones : zones;
 export const bounds = (map?: string) => map === "日落" ? portSize : {x:34,z:24};
 export const rotationTicks = 45 * 30;
+export const beaconLifetime = 15 * 30;
+export const beaconPriority = 45;
+export const returnWait = (b, tick: number) =>
+  Math.max(0, b.until - beaconLifetime + beaconPriority - tick);
 export function hotspot(tick: number) {
   const t = Math.max(0, tick);
   const round = Math.floor(t / rotationTicks);

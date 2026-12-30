@@ -6,6 +6,7 @@ import { SSAOPass } from "three/addons/postprocessing/SSAOPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { pilot, device, distant } from "./models";
 import { harbor } from "./harbor";
+import { beaconDisplay } from "./beacons";
 import {
   layout,
   gear,
@@ -47,6 +48,7 @@ const scene = new T.Scene(),
   cam = new T.PerspectiveCamera(70, 1, 0.045, 300);
 cam.rotation.order = "YXZ";
 const stage = harbor(scene);
+const displayBeacons = beaconDisplay(scene);
 const key = new T.DirectionalLight(0xcceaff, 1.45);
 key.position.set(-3, 12, 6);
 scene.add(key);
@@ -534,6 +536,7 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
   sparks.instanceMatrix.needsUpdate = !!n;
   cam.updateProjectionMatrix();
   stage(cam, t, home, !home && r?.map === "深夜", fr, r?.mode, r?.map, quality, me?.team);
+  displayBeacons(home ? null : fr?.beacons, me?.team, fr?.t, t);
   contact.visible = contact.count > 0;
   contact.instanceMatrix.needsUpdate = contact.visible;
   if (quality >= 2) composer.render();

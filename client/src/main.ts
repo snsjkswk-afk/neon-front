@@ -18,6 +18,8 @@ import { districtName, escortZ } from "../../shared/sunset.ts";
 import { characterNames } from "./nameplates";
 import { adapt, render, flash, burst, resize, renderer, mouse } from "./render";
 import { preview } from "./preview";
+import { beaconHint } from "./beacons";
+import "./beacons.css";
 import { audio, tone, melody, sound, elimination, silence } from "./audio";
 import {
   finish,
@@ -249,6 +251,7 @@ socket.on("rally", (mark) => {
 });
 const modes = {
   TDM: "团队竞技",
+  BEACON: "信标争夺",
   ZONE: "区域占领",
   CORE: "能量核心",
   ESCORT: "团队护送",
@@ -473,7 +476,7 @@ function result() {
     "end",
     (frame.w === -1 ? "平局　" : win ? "胜利　" : "战败　") +
       (solo ? "自由混战" : frame.s[me.team] + "　:　" + frame.s[1 - me.team]),
-    `<div class="report"><div>本局排名<strong>#${rank().indexOf(me) + 1}</strong></div><div>有效伤害<strong>${me.damage}</strong></div><div>最高连击<strong>${me.best}</strong></div><div>${frame.object || room.mode === "HOT" || room.mode === "ZONE" ? "目标得分" : "助攻得分"}<strong>${frame.object || room.mode === "HOT" || room.mode === "ZONE" ? me.objective : me.assists * 40}</strong></div></div>` +
+    `<div class="report"><div>本局排名<strong>#${rank().indexOf(me) + 1}</strong></div><div>有效伤害<strong>${me.damage}</strong></div><div>最高连击<strong>${me.best}</strong></div><div>${frame.object || frame.beacons || room.mode === "HOT" || room.mode === "ZONE" ? "目标得分" : "助攻得分"}<strong>${frame.object || frame.beacons || room.mode === "HOT" || room.mode === "ZONE" ? me.objective : me.assists * 40}</strong></div></div>` +
       (reward
         ? "<p class=blue>本局 +" +
           reward +
@@ -617,6 +620,7 @@ document.addEventListener("click", async (e) => {
                   "<small>" +
                   {
                     TDM: "率先达到目标分",
+                    BEACON: "夺取橙标 +1　·　1.5 秒后可回收蓝标阻止得分　·　信标保留 15 秒",
                     ZONE: "占领 A / B / C",
                     CORE: "携带核心持续得分",
                     ESCORT: "靠近晶体将其送达终点",
@@ -683,6 +687,7 @@ document.addEventListener("click", async (e) => {
           actions(close, button("make", "创建", "primary")),
       );
       $("mode").onchange = () => {
+        if ($("mode").value === "BEACON" && $("goal").value === "100") $("goal").value = "20";
         show("funOptions", $("mode").value === "FUN");
         const fixed = ["TRAIN", "TIME"].includes($("mode").value);
         for (const k of ["goal", "duration"]) $(k).disabled = fixed;
@@ -1017,6 +1022,15 @@ function line(id, m) {
   setTimeout(() => o.remove(), 5500);
 }
 socket.on("chat", (m) => line("log", m));
+socket.on("collect", (id, captured, points, x, y, z) => {
+  const player = ps.get(id);
+  if (!player || !me) return;
+  burst(x, y + 0.85, z, player.team === me.team ? 0x68faff : 0xff903e, 14);
+  if (player === me) {
+    tell((captured ? "夺取成功 · 团队 +1" : "回收成功 · 阻止得分") + "　个人 +" + points);
+    tone(captured ? 1180 : 680, 0.23);
+  }
+});
 socket.on("kill", (a, b, n) => {
   const p = ps.get(a),
     q = ps.get(b);
@@ -1259,6 +1273,10 @@ function hud() {
   const port = room.map === "日落";
   const hot = room.mode === "HOT" ? hotspot(t) : null;
   let objective = "";
+  if (frame.beacons) {
+    const { side, text } = beaconHint(frame.beacons, me, t, u.a);
+    objective = `<br><span class="signal ${side}">${text}</span>`;
+  }
   if (frame.object) {
     const o = frame.object;
     objective = `<br><span class="objective">${frame.contested ? "争夺中" : o.team < 0 ? "靠近目标" : o.team === me.team ? "我方控制" : "对方控制"} · ${Math.round(Math.hypot(o.x - me.x, o.z - me.z, port ? (o.y ?? 0) - me.y : 0))} m</span>`;
@@ -1419,6 +1437,18 @@ function hud() {
     ctx.rotate(Math.PI / 4);
     ctx.fillStyle = "#ffe766";
     ctx.fillRect(-2, -2, 4, 4);
+    ctx.restore();
+  }
+  if (frame.beacons) for (const b of frame.beacons) {
+    ctx.save();
+    ctx.translate(b.x, b.z);
+    ctx.rotate(Math.PI / 4);
+    ctx.fillStyle = b.team === me.team ? "#56ecff" : "#ff9b37";
+    ctx.strokeStyle = "#061125";
+    ctx.lineWidth = 0.45;
+    const size = b.until - t < 90 && t % 12 < 6 ? 1 : 1.55;
+    ctx.fillRect(-size, -size, 2 * size, 2 * size);
+    ctx.strokeRect(-size, -size, 2 * size, 2 * size);
     ctx.restore();
   }
   if (hot) {

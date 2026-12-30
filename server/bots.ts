@@ -9,6 +9,7 @@ import {
   hotspot,
 } from "../shared/world.ts";
 import { portCell, portRoute } from "./portNav.ts";
+import { beaconTarget } from "./beacons.ts";
 import { lookout, portZones } from "../shared/sunset.ts";
 // Walkable square cells with shared edge links. Restrict bots to the upper deck.
 const meshes = new Map();
@@ -187,11 +188,13 @@ export function think(r, p) {
   const port = r.map === "日落";
   const zones = zonesFor(r.map);
   const looseCore = r.mode === "CORE" && !r.object.holder;
-  const exit = r.mode === "TDM" ? departure(p) : null;
+  const beacon = r.beacons && !order ? beaconTarget(r, p) : null;
+  const exit = r.mode === "TDM" || (r.beacons && !beacon) ? departure(p) : null;
   if (order) p.exitLane = 0;
   let n = order ? null : exit;
   if (!n && (
     p.looseCore !== looseCore ||
+    p.beacon !== beacon ||
     (r.object && (r.ticks + p.seed) % 39 === 0) ||
     p.order !== order ||
     p.lastHot !== hot ||
@@ -200,6 +203,7 @@ export function think(r, p) {
     p.stuck > 12
   )) {
     p.order = order;
+    p.beacon = beacon;
     p.looseCore = looseCore;
     p.lastHot = hot;
     p.retryAt = r.ticks + 30;
@@ -209,6 +213,8 @@ export function think(r, p) {
       y = order.y;
       x = order.x;
       z = order.z;
+    } else if (beacon) {
+      ({ x, y, z } = beacon);
     } else if (looseCore) {
       // Formation offsets plus route tolerance can exceed the pickup radius.
       x = r.object.x;
@@ -265,7 +271,7 @@ export function think(r, p) {
       error * Math.cos(r.ticks * 0.25);
     u.fire = r.ticks >= p.react;
   }
-  u.run = port && !!n && !u.fire && (looseCore || Math.abs(p.x) > 25);
+  u.run = !!n && !u.fire && (!!beacon || (port && (looseCore || Math.abs(p.x) > 25)));
   const speed = n ? (u.fire ? [0.32, 0.51, 0.64][p.seed % 3] : 0.85) : 0;
   u.f = speed * Math.cos(walk - u.a);
   u.r = speed * Math.sin(walk - u.a);

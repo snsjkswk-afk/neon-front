@@ -1,0 +1,57 @@
+.modegrid button[data-act="play:BEACON"] {
+  position: relative;
+  order: -1;
+  grid-column: 1 / -1;
+  border-left: 3px solid #ffad57;
+  background: linear-gradient(108deg, #3d2731 0%, #172336 52%, #104660);
+  padding-right: 95px;
+  color: #fff;
+}
+.modegrid button[data-act="play:BEACON"]::before {
+  content: "◆";
+  position: absolute;
+  right: 38px;
+  top: 50%;
+  transform: translateY(-52%) scaleY(1.28);
+  font: 34px Arial;
+  color: #ffb456;
+  text-shadow:
+    16px 0 0 #65f4ff,
+    0 0 20px #ffa34780;
+}
+.modegrid button[data-act="play:BEACON"]::after {
+  content: "8 VS 8";
+  position: absolute;
+  top: 18px;
+  left: 105px;
+  color: #ffbd79;
+  font: bold 12px monospace;
+  letter-spacing: 2px;
+}
+.modegrid button[data-act="play:BEACON"]:hover {
+  border-color: #ffbf72;
+  filter: brightness(1.25);
+}
+.modegrid button[data-act="play:BEACON"] small {
+  color: #d6e7f8;
+}
+#top .signal {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 4px 9px;
+  color: #ffbc76;
+  background: #372622;
+  border-bottom: 2px solid currentColor;
+}
+#top .signal.return {
+  color: #75f4ff;
+  background: #0e3444;
+}
+@media (max-width: 540px) {
+  .modegrid button[data-act="play:BEACON"] {
+    padding-right: 15px;
+  }
+  .modegrid button[data-act="play:BEACON"]::before {
+    display: none;
+  }
+}
