@@ -1,7 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { begin, step, sendState } from "../server/match.ts";
-import { beaconTarget, collectBeacons, dropBeacon } from "../server/beacons.ts";
+import {
+  assignBeacons,
+  collectBeacons,
+  dropBeacon,
+} from "../server/beacons.ts";
 import { beaconHint } from "../client/src/beacons.ts";
 
 function match() {
@@ -105,12 +109,48 @@ test("guidance follows yaw, height and remaining seconds", () => {
 test("bots leave a beacon to two closer pursuing teammates", () => {
   const { r, a } = match();
   dropBeacon(r, { x: 0, y: 0, z: 0, team: 1 });
-  a.x = -8;
-  const followers = [-3, -4].map((x) => ({ ...a, x, beacon: r.beacons[0] }));
+  Object.assign(a, { x: -8, bot: true, seed: 1 });
+  const followers = [-3, -4].map((x, i) => ({
+    ...a,
+    x,
+    id: "ally" + i,
+    seed: i + 2,
+  }));
   r.ps.push(...followers);
-  assert.equal(beaconTarget(r, a), null);
+  assert.ok(!assignBeacons(r).has(a));
   followers[0].dead = 90;
-  assert.equal(beaconTarget(r, a), r.beacons[0]);
+  assert.equal(assignBeacons(r).get(a), r.beacons[0]);
+  followers[0].dead = 0;
+  r.calls[0] = { until: r.ticks + 30, followers: [followers[0].id] };
+  assert.equal(assignBeacons(r).get(a), r.beacons[0]);
+  assert.ok(!assignBeacons(r).has(followers[0]));
+  r.calls[0] = null;
+  dropBeacon(r, { x: 5, y: 0, z: 0, team: 1 });
+  assert.equal(assignBeacons(r).get(a), r.beacons[1]);
+});
+test("first pursuit tick reserves two slots per team regardless of roster order", () => {
+  for (const reverse of [false, true]) {
+    const { r } = match();
+    r.ai = true;
+    r.ps = [];
+    begin(r);
+    r.ticks = 10;
+    for (const team of [0, 1]) {
+      r.ps
+        .filter((p) => p.team === team)
+        .forEach((p, i) => {
+          Object.assign(p, { x: (team ? 1 : -1) * (12 - i), z: 0, safe: 0 });
+        });
+    }
+    if (reverse) r.ps.reverse();
+    dropBeacon(r, { x: 0, y: 0, z: 0, team: 1 });
+    step(r);
+    for (const team of [0, 1]) {
+      const chasing = r.ps.filter((p) => p.team === team && p.beacon);
+      assert.equal(chasing.length, 2);
+      assert.ok(chasing.every((p) => Math.abs(p.x) < 7));
+    }
+  }
 });
 test("a bot prioritizes a nearby enemy beacon and secures it", () => {
   const { r, a, b } = match();

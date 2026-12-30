@@ -9,7 +9,7 @@ import {
   dashCooldown,
 } from "../shared/world.ts";
 import { portSpawn, portTargets, escortZ } from "../shared/sunset.ts";
-import { collectBeacons, dropBeacon } from "./beacons.ts";
+import { assignBeacons, collectBeacons, dropBeacon } from "./beacons.ts";
 export const empty = () => ({ f: 0, r: 0, a: 0, b: 0, slot: 0 });
 function spawnPoint(r, p, preferred, opening) {
   const side = p.team ? 1 : -1;
@@ -479,7 +479,9 @@ export function step(r) {
   r.ticks++;
   if (r.ticks >= 0) {
     const shots = [];
-    for (const p of r.ps) if (p.bot && !p.off && !p.dead) think(r, p);
+    const targets = r.beacons?.length ? assignBeacons(r) : null;
+    for (const p of r.ps)
+      if (p.bot && !p.off && !p.dead) think(r, p, targets?.get(p));
     for (const p of r.ps) player(r, p, shots);
     if (shots.length) {
       const hits = new Map();

@@ -64,27 +64,33 @@ export function collectBeacons(r) {
   list.length = kept;
 }
 
-export function beaconTarget(r, p) {
-  let target = null,
-    best = Infinity;
-  for (const b of r.beacons) {
-    if (r.map !== "日落" && Math.abs(p.y - b.y) > 1.1) continue;
-    const d = Math.hypot(p.x - b.x, p.z - b.z, p.y - b.y);
-    if (d > 28 || d > (b.until - r.ticks) / 6) continue;
-    // Reserve two pursuit slots per team. A nearer bot can take over.
-    let closer = 0;
-    for (const q of r.ps) {
-      if (q === p || q.dead || q.off || q.team !== p.team || q.beacon !== b)
+// Match the entire squad before anyone changes routes. A bot gets one
+// assignment, and each team has two slots per beacon.
+export function assignBeacons(r) {
+  const assignments = new Map();
+  for (const team of [0, 1]) {
+    const candidates = [];
+    const call = r.calls[team];
+    for (const p of r.ps) {
+      if (!p.bot || p.dead || p.off || p.team !== team) continue;
+      if (call && call.until > r.ticks && call.followers.includes(p.id))
         continue;
-      const other = Math.hypot(q.x - b.x, q.z - b.z, q.y - b.y);
-      if (other < d || (other === d && q.seed < p.seed)) closer++;
+      for (const b of r.beacons) {
+        if (b.until <= r.ticks) continue;
+        if (r.map !== "日落" && Math.abs(p.y - b.y) > 1.1) continue;
+        const d = Math.hypot(p.x - b.x, p.z - b.z, p.y - b.y);
+        if (d > 28 || d > (b.until - r.ticks) / 6) continue;
+        candidates.push({ p, b, cost: d + (b.team === team ? 3 : 0) });
+      }
     }
-    if (closer >= 2) continue;
-    const cost = d + (b.team === p.team ? 3 : 0);
-    if (cost < best) {
-      best = cost;
-      target = b;
+    candidates.sort((a, b) => a.cost - b.cost || a.p.seed - b.p.seed);
+    const used = new Map();
+    for (const { p, b } of candidates) {
+      const count = used.get(b) ?? 0;
+      if (count >= 2 || assignments.has(p)) continue;
+      assignments.set(p, b);
+      used.set(b, count + 1);
     }
   }
-  return target;
+  return assignments;
 }

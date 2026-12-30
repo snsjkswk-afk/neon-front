@@ -9,7 +9,6 @@ import {
   hotspot,
 } from "../shared/world.ts";
 import { portCell, portRoute } from "./portNav.ts";
-import { beaconTarget } from "./beacons.ts";
 import { lookout, portZones } from "../shared/sunset.ts";
 // Walkable square cells with shared edge links. Restrict bots to the upper deck.
 const meshes = new Map();
@@ -151,7 +150,7 @@ function portPatrol(p, ticks) {
     }
   }
 }
-export function think(r, p) {
+export function think(r, p, beacon = null) {
   if (r.mode === "TRAIN") {
     p.u.fire = false;
     return;
@@ -188,7 +187,7 @@ export function think(r, p) {
   const port = r.map === "日落";
   const zones = zonesFor(r.map);
   const looseCore = r.mode === "CORE" && !r.object.holder;
-  const beacon = r.beacons && !order ? beaconTarget(r, p) : null;
+  if (beacon) p.exitLane = 0;
   const exit = r.mode === "TDM" || (r.beacons && !beacon) ? departure(p) : null;
   if (order) p.exitLane = 0;
   let n = order ? null : exit;
