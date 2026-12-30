@@ -223,6 +223,30 @@ export const padsFor = (map?: string) => (map === "日落" ? portPads : map === 
 export const dashCooldown = 120;
 export const dashTicks = 7;
 const radius = 0.34;
+// Static layouts. Populate in source order so equal-height contacts resolve
+// identically on the server and in prediction. Include the 1.25 m vault probe.
+const grids = new WeakMap<Block[], Map<number, Block[]>>();
+const cell = (v: number) => Math.floor(v / 4);
+export function nearby(map: string | undefined, x: number, z: number) {
+  const solids = layout(map);
+  let grid = grids.get(solids);
+  if (!grid) {
+    grid = new Map();
+    for (const b of solids) {
+      const dx = b.w / 2 + 1.6, dz = b.d / 2 + 1.6;
+      for (let i = cell(b.x - dx); i <= cell(b.x + dx); i++) {
+        for (let j = cell(b.z - dz); j <= cell(b.z + dz); j++) {
+          const key = i + j * 1024;
+          let bucket = grid.get(key);
+          if (!bucket) grid.set(key, (bucket = []));
+          bucket.push(b);
+        }
+      }
+    }
+    grids.set(solids, grid);
+  }
+  return grid.get(cell(x) + cell(z) * 1024) ?? solids;
+}
 function overlaps(b: Block, x: number, z: number) {
   return Math.abs(x - b.x) < b.w / 2 + radius &&
     Math.abs(z - b.z) < b.d / 2 + radius;
@@ -308,10 +332,11 @@ export function move(p: any, u: any, dt: number) {
         dt) /
       Math.max(1, Math.hypot(u.f, u.r));
   p.low = u.low;
+  const near = nearby(p.map, p.x, p.z);
   if (p.ground && u.jump) {
     const vault =
       u.f > 0 &&
-      layout(p.map).some(
+      near.some(
         (b) =>
           ["car", "crate"].includes(b.k) &&
           b.y + b.h / 2 - p.y > 0 &&
@@ -329,10 +354,6 @@ export function move(p: any, u: any, dt: number) {
   }
   p.v -= (p.gravity || 21) * dt;
   const h = p.low ? 1.25 : 1.82;
-  const near = layout(p.map).filter(
-    (b) =>
-      Math.abs(p.x - b.x) < b.w / 2 + 1 && Math.abs(p.z - b.z) < b.d / 2 + 1,
-  );
   const followStairs = port && p.ground && p.v <= 0 &&
     near.some((b) => b.uphill && overlaps(b, p.x, p.z) &&
       Math.abs(floorTop(b, p.x, p.z) - p.y) < 0.001);
