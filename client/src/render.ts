@@ -90,11 +90,8 @@ export function resize(q = quality) {
   }
 }
 window.addEventListener("resize", () => resize());
-const heroes = [0, 1, 2].map((i) => {
-  const h = pilot(0, i, true);
-  scene.add(h.rig);
-  return h;
-});
+const heroes = [0, 1, 2].map((i) => pilot(0, i, true));
+let lobbyRig: T.Object3D | undefined;
 // Keep the same projected size inside the player's collision radius.
 const viewModel = new T.Group();
 const overlay = new T.Scene(),
@@ -111,7 +108,7 @@ overlay.add(
 );
 const hand = gear.map((_, i) => {
   const g = device(i, true);
-  viewModel.add(g);
+  g.visible = false;
   g.scale.setScalar(0.82);
   return g;
 });
@@ -144,10 +141,10 @@ function actor(p, team) {
     [body, ...other] = rig.children;
   scene.add(rig);
   const low = silhouettes[team].clone();
-  rig.add(low);
   return {
     rig,
     low,
+    far: false,
     body,
     legs: other.slice(0, 2),
     shield: other[2],
@@ -298,8 +295,16 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
       scene.remove(a.rig);
       actors.delete(id);
     }
-  for (let [i, h] of heroes.entries()) h.rig.visible = home && i === opts.skin;
-  for (let m of hand) m.visible = false;
+  // Three still updates world matrices of hidden children. Keep unused
+  // models cached off-scene, attaching them only on selection changes.
+  const selectedRig = home ? heroes[opts.skin].rig : undefined;
+  if (selectedRig !== lobbyRig) {
+    lobbyRig?.removeFromParent();
+    if (selectedRig) scene.add(selectedRig);
+    lobbyRig = selectedRig;
+  }
+  const held = viewModel.children[0];
+  if (held) held.visible = false;
   contact.count = 0;
   if (home) {
     const h = heroes[opts.skin];
@@ -377,10 +382,19 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
         15,
         dt,
       );
-      const far = target.distanceTo(cam.position) > [10, 18, 32, 45][quality];
-      a.low.visible = far;
-      a.body.visible = !far;
-      for (let leg of a.legs) leg.visible = !far;
+      // Hysteresis avoids swapping meshes every frame near the LOD boundary.
+      const threshold = [10, 18, 32, 45][quality] + (a.far ? -1 : 1);
+      const far = target.distanceToSquared(cam.position) > threshold * threshold;
+      if (far !== a.far) {
+        if (far) {
+          g.remove(a.body, ...a.legs);
+          g.add(a.low);
+        } else {
+          g.remove(a.low);
+          g.add(a.body, ...a.legs);
+        }
+        a.far = far;
+      }
       if (far) {
         a.shield.visible = false;
         continue;
@@ -414,6 +428,10 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
     }
     const id = [me.kit, 4, 5][me.slot],
       m = hand[id];
+    if (held !== m) {
+      viewModel.clear();
+      viewModel.add(m);
+    }
     if (
       last !== id ||
       zoom ||
