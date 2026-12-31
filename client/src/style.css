@@ -419,18 +419,34 @@ p {
   filter: drop-shadow(0 0 2px #001);
 }
 #cross {
-  background:
-    radial-gradient(circle, #fff 1px, transparent 2px),
-    linear-gradient(white, white) center/100% 2px no-repeat,
-    linear-gradient(white, white) center/2px 100% no-repeat;
-  mask: radial-gradient(
-    transparent 2px,
-    #000 2px,
-    #000 3px,
-    transparent 3px,
-    transparent 6px,
-    #000 6px
-  );
+  --gap: 6px;
+  width: 2px;
+  height: 2px;
+  background: white;
+  color: #f5ffff;
+  filter: drop-shadow(0 1px 1px #001328) drop-shadow(0 0 1px #001328);
+}
+#cross::before,
+#cross::after {
+  content: "";
+  position: absolute;
+  inset: 0 -2px;
+  box-shadow: calc(-3px - var(--gap)) 0, calc(3px + var(--gap)) 0;
+}
+#cross::after {
+  transform: rotate(90deg);
+}
+#orbitRing {
+  position: absolute;
+  inset: -22px;
+  border-radius: 50%;
+  background: conic-gradient(#69fff0 var(--charge), #0c2a40bf 0);
+  mask: radial-gradient(transparent 18px, #000 19px 21px, transparent 22px),
+    repeating-conic-gradient(#000 0deg 32deg, transparent 32deg 36deg);
+  mask-composite: intersect;
+}
+#hud.zoom #cross {
+  color: #a4fff6;
 }
 #hud.zoom:after {
   content: "";
@@ -445,8 +461,21 @@ p {
   z-index: -1;
 }
 #hit {
-  color: #ffab64;
-  font-size: 21px;
+  width: 38px;
+  height: 38px;
+  color: #fff5cf;
+  font-size: 0;
+  translate: -50% -50%;
+  transform: rotate(45deg);
+  background:
+    linear-gradient(currentColor, currentColor) center / 100% 2px no-repeat,
+    linear-gradient(currentColor, currentColor) center / 2px 100% no-repeat;
+  mask: radial-gradient(circle, transparent 9px, black 10px);
+}
+#hit.heavy {
+  color: #ffac54;
+  width: 44px;
+  height: 44px;
 }
 #notice {
   top: 32%;
@@ -646,12 +675,13 @@ tr.me {
 }
 #damage {
   top: 50%;
-  margin-left: 26px;
+  margin-left: 29px;
 }
 #damage span {
   position: absolute;
   color: #ffde95;
-  font: bold italic 21px Arial;
+  font: 900 italic 22px Arial;
+  text-shadow: 0 1px 3px #161321, 0 0 4px #161321;
   animation: damage 0.62s ease-out forwards;
 }
 @keyframes damage {

@@ -15,7 +15,21 @@ export const empty = () => ({ f: 0, r: 0, a: 0, b: 0, slot: 0 });
 export function releaseInput(p, view = p) {
   p.u = { ...empty(), a: view.a, b: view.b, slot: view.slot };
   p.jumpQueued = p.dashQueued = false;
+  p.press = null;
   p.charge = 0;
+}
+
+// Keep one deliberate press through a same-tick mouseup. A tap in the last
+// two ticks of a weapon's recovery can fire at the normal ready tick.
+export function queuePress(p, tick: number, serial?: number) {
+  const { slot, fire, reload, a, b } = p.u;
+  const loading = reload || (p.reload && slot === p.slot);
+  if (loading || p.press?.slot !== slot) p.press = null;
+  if (!fire || loading || !p.ammo[slot] || !serial ||
+      !Number.isSafeInteger(serial) || serial <= 0) return;
+  const id = [p.kit, 4, 5][slot];
+  if (id === 2) return; // ORBIT requires continuous charge.
+  p.press = { serial, slot, a, b, until: tick + (id === 5 ? 1 : 3) };
 }
 function spawnPoint(r, p, preferred, opening) {
   const side = p.team ? 1 : -1;
@@ -78,6 +92,7 @@ export function spawn(r, p, reset = false, opening = false) {
     slideWait: 0,
     dashQueued: false,
     jumpQueued: false,
+    press: null,
     dashWait: 0,
     dashAngle: 0,
     recoverAt: 0,
@@ -239,6 +254,8 @@ export function sendState(r, s = null) {
 }
 function pulse(r, p, id, shots) {
   const g = gear[id];
+  const press = p.press;
+  p.press = null;
   p.cool = Math.ceil(g[4] * 30);
   p.ammo[p.slot]--;
   if (id === 5) {
@@ -249,15 +266,16 @@ function pulse(r, p, id, shots) {
   // Switching can shorten the shared delay, never this weapon's own interval.
   p.nextShot[p.slot] = r.ticks + p.cool;
   p.safe = 0;
-  shots.push({ p, id, rays: [] });
+  shots.push({ p, id, rays: [], press });
 }
 
 // Trace every shot against the same post-movement state, including shields.
-function traceShot(r, { p, id, rays }, hits) {
+function traceShot(r, { p, id, rays, press }, hits) {
+  const aim = press ?? p;
   for (let i = 0; i < (id === 3 ? 8 : 1); i++) {
     const dir = forward(
-      p.a + (i ? Math.sin(i * 2.7) * 0.075 : 0),
-      p.b + (i ? Math.cos(i * 2.7) * 0.075 : 0),
+      aim.a + (i ? Math.sin(i * 2.7) * 0.075 : 0),
+      aim.b + (i ? Math.cos(i * 2.7) * 0.075 : 0),
     );
     const { hit: q, dist } = trace(p, dir, r.ps);
     const valid =
@@ -348,6 +366,8 @@ function player(r, p, shots) {
   }
   const id = [p.kit, 4, 5][p.slot],
     max = gear[id][3];
+  if (p.press && (r.ticks > p.press.until || p.slot !== p.press.slot ||
+      p.reload || u.reload || !p.ammo[p.slot])) p.press = null;
   if (!p.ammo[2] && !p.shield && r.ticks >= p.resetShield) p.ammo[2] = 1;
   if (id !== 2 || !u.fire || p.reload || u.reload) p.charge = 0;
   if (p.reload) {
@@ -359,7 +379,7 @@ function player(r, p, shots) {
     return;
   }
   if (id !== 5 && r.ticks < p.nextShot[p.slot]) return;
-  if (u.fire && !p.cool && p.ammo[p.slot]) {
+  if ((u.fire || p.press) && !p.cool && p.ammo[p.slot]) {
     if (id === 2 && ++p.charge < 10) return;
     p.charge = 0;
     pulse(r, p, id, shots);
@@ -490,7 +510,10 @@ export function step(r) {
       const hits = new Map();
       for (const shot of shots) traceShot(r, shot, hits);
       for (const [q, attackers] of hits) resolveDamage(r, q, attackers);
-      for (const { p, id, rays } of shots) r.emit("fx", p.id, id, rays);
+      for (const { p, id, rays, press } of shots) {
+        if (press) r.emit("fx", p.id, id, rays, press.serial);
+        else r.emit("fx", p.id, id, rays);
+      }
     }
     // A hit on the first recovery tick restarts the delay before any healing.
     for (const p of r.ps) {

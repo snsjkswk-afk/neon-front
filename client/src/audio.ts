@@ -141,6 +141,38 @@ export function tone(
   a.stop(t + d);
 }
 export function sound(p, me, a, id) {
+  if (!ctx || document.hidden || !opts.master || !opts.fx) return;
+  if (p === me && id !== 5) {
+    // Short noise transient, descending body and a quieter action closing.
+    // Keep the separate positional voice for other players.
+    const [base, length, snap, volume] = [
+      [204, 0.18, 0.082, 0.72],
+      [275, 0.115, 0.054, 0.56],
+      [155, 0.33, 0.175, 0.86],
+      [139, 0.29, 0.19, 0.93],
+      [255, 0.145, 0.067, 0.62],
+    ][id];
+    const t = ctx.currentTime, out = ctx.createGain();
+    out.gain.value = opts.master * opts.fx * volume;
+    out.connect(ctx.destination);
+    accent(out, t, snap, false);
+    const layer = (start, from, to, duration, gain, type) => {
+      const osc = ctx.createOscillator(), g = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(from, start);
+      osc.frequency.exponentialRampToValueAtTime(to, start + duration * 0.58);
+      g.gain.setValueAtTime(0, start);
+      g.gain.linearRampToValueAtTime(gain, start + 0.002);
+      g.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+      osc.connect(g).connect(out);
+      osc.start(start);
+      osc.stop(start + duration);
+    };
+    layer(t, base, 52, length, 0.39, "sine");
+    layer(t, base * 3.8, base * 0.8, snap, 0.18, "triangle");
+    layer(t + length * 0.38, base * 6, base * 2, 0.032, 0.049, "triangle");
+    return;
+  }
   const x = p.x - me.x,
     z = p.z - me.z,
     d = Math.hypot(x, z);

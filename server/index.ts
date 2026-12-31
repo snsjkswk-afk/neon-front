@@ -3,7 +3,7 @@ import express from "express";
 import { createServer } from "node:http";
 import { Server } from "socket.io";
 import { randomUUID, randomInt } from "node:crypto";
-import { begin, step, spawn, fill, releaseInput, sendState, removePlayer } from "./match.ts";
+import { begin, step, spawn, fill, queuePress, releaseInput, sendState, removePlayer } from "./match.ts";
 import { clamp } from "../shared/world.ts";
 const app = express(),
   http = createServer(app),
@@ -298,7 +298,10 @@ io.on("connection", (s) => {
     };
     // Ordinary keyup preserves a short tap. Focus loss cancels pending actions.
     if (u.release) releaseInput(p, p.u);
-    else if (u.jump && p.ground && !p.dead && r.ticks >= 0) p.jumpQueued = true;
+    else if (!p.dead && r.ticks >= 0) {
+      if (u.jump && p.ground) p.jumpQueued = true;
+      queuePress(p, r.ticks, u.press);
+    }
     p.ping = Math.round(num(u.ping, 0, 5000));
     p.last = Date.now();
   });

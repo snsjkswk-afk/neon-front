@@ -16,7 +16,8 @@ import {
 import { drawPortRadar } from "./portRadar";
 import { districtName, escortZ } from "../../shared/sunset.ts";
 import { characterNames } from "./nameplates";
-import { adapt, render, flash, burst, resize, renderer, mouse } from "./render";
+import { adapt, render, flash, burst, resize, renderer, mouse, kick } from "./render";
+import { TriggerFeedback } from "./gunfeel";
 import { preview } from "./preview";
 import { beaconHint } from "./beacons";
 import "./beacons.css";
@@ -201,13 +202,17 @@ let u = {
   slot: 0,
   ping: 0,
 };
-let tap = false,
-  jumpTap = false;
+const trigger = new TriggerFeedback();
+let jumpTap = false;
+let lastDamageAt = -Infinity, lastVictim = "", damageSum = 0;
 let call = null,
   impactAt = 0,
   bearing = 0,
   defeatedBy = "";
 function feedback(now) {
+  const charging = me.kit === 2 && me.slot === 0 && u.fire && !me.dead && me.charge > 0;
+  show("orbitRing", charging);
+  if (charging) $("orbitRing").style.setProperty("--charge", me.charge * 10 + "%");
   const hurt = now - impactAt;
   const visible = impactAt > 0 && hurt < 850 && !me.dead;
   show("impact", visible);
@@ -294,7 +299,7 @@ function stop() {
   pending.clear();
   stats = false;
   show("board", false);
-  tap = jumpTap = zoom = false;
+  jumpTap = zoom = false;
   for (let k of ["fire", "jump", "run", "low", "reload"]) u[k] = false;
   u.r = u.f = 0;
   // A background tab can suspend the 30 Hz input timer before its next tick.
@@ -991,6 +996,10 @@ socket.on("frame", (f) => {
       if (p.assists > oldAssists) tell("助攻　+40");
       if (p.dashWait > oldDash) tone(390, 0.16);
       if (first || (last && !p.dead)) {
+        trigger.reset();
+        lastDamageAt = -Infinity;
+        $("damage").replaceChildren();
+        show("hit", false);
         defeatedBy = "";
         impactAt = 0;
         u.a = p.a;
@@ -1046,33 +1055,50 @@ socket.on("kill", (a, b, n) => {
     elimination(n);
   }
 });
-socket.on("fx", (a, id, rays) => {
+function localReport(id: number) {
+  if (id === 2) show("orbitRing", false);
+  if (id !== 5) kick(id);
+  sound(me, me, u.a, id);
+}
+socket.on("fx", (a, id, rays, serial) => {
   const p = ps.get(a);
   if (!p || !me) return;
   flash(p, id, rays, p === me);
-  sound(p, me, u.a, id);
+  if (p !== me) sound(p, me, u.a, id);
+  else if (trigger.confirm(id, serial, performance.now())) localReport(id);
   if (p !== me && rays.some((v) => v[3] === uid)) {
     impactAt = performance.now();
     bearing = Math.atan2(p.x - me.x, me.z - p.z);
   }
-  if (p === me && rays.some((v) => v[3])) {
+  if (p === me && rays.some((v) => v[4] > 0)) {
+    const now = performance.now();
+    const hits = rays.filter(v => v[4] > 0);
+    const target = hits.every(v => v[3] === hits[0][3]) ? hits[0][3] : "";
     const total = rays.reduce((sum, v) => sum + (v[4] || 0), 0);
+    damageSum = target && target === lastVictim && now - lastDamageAt < 370
+      ? damageSum + total : total;
+    lastDamageAt = now;
+    lastVictim = target;
     const chip = document.createElement("span");
-    chip.textContent = String(total);
-    $("damage").append(chip);
+    chip.textContent = String(damageSum);
+    $("damage").replaceChildren(chip);
     chip.onanimationend = () => chip.remove();
-    setTimeout(() => chip.remove(), 900);
+    const heavy = total >= 50;
+    $("hit").classList.toggle("heavy", heavy);
+    show("hit");
+    for (const anim of $("hit").getAnimations()) anim.cancel();
     $("hit").animate(
       [
-        { opacity: 1, scale: "1.4" },
-        { opacity: 0.2, scale: ".85" },
+        { opacity: 1, scale: heavy ? "1.36" : "1.15" },
+        { opacity: 1, scale: "0.91", offset: 0.32 },
+        { opacity: 0, scale: "1.07" },
       ],
-      140,
+      { duration: 175, fill: "forwards" },
     );
-    show("hit");
     clearTimeout(hitTimer);
-    hitTimer = setTimeout(() => show("hit", false), 130);
-    tone(1100);
+    hitTimer = setTimeout(() => show("hit", false), 180);
+    tone(heavy ? 940 : 1470, 0.069, 0.095);
+    tone(heavy ? 390 : 685, 0.046, 0.058, 0, false, "sine");
   }
 });
 const playable = () => room?.phase === "play" && !dialog && $("chat").hidden;
@@ -1113,12 +1139,21 @@ document.onmousemove = (e) => {
 document.oncontextmenu = (e) => e.preventDefault();
 document.onmousedown = (e) => {
   if (playable() && document.pointerLockElement) {
-    if (!e.button) u.fire = tap = true;
+    if (!e.button && !u.fire && socket.connected && frame?.t >= 0 && me && !me.dead) {
+      read();
+      u.fire = true;
+      const { id, serial, local } = trigger.press(me, u, performance.now());
+      socket.emit("input", { ...u, press: serial });
+      if (local) localReport(id);
+    }
     if (e.button === 2) zoom = true;
   }
 };
 document.onmouseup = (e) => {
-  if (!e.button) u.fire = false;
+  if (!e.button && u.fire) {
+    u.fire = false;
+    if (socket.connected && playable()) socket.emit("input", { ...u });
+  }
   if (e.button === 2) zoom = false;
 };
 window.addEventListener("blur", stop);
@@ -1259,8 +1294,7 @@ function read() {
 setInterval(() => {
   if (room?.phase !== "play" || !socket.connected) return;
   read();
-  socket.volatile.emit("input", { ...u, fire: u.fire || tap });
-  tap = false;
+  socket.volatile.emit("input", { ...u });
   u.reload = false;
 }, 1000 / 30);
 // Preserve child nodes (including animated shield indicators) on unchanged frames.
@@ -1434,10 +1468,6 @@ function hud() {
             ? "独占每秒 +1 · 争夺时暂停"
             : award);
   $("hud").classList.toggle("zoom", id === 2 && zoom);
-  $("cross").style.transform =
-    "translate(-50%,-50%) scale(" +
-    (zoom ? 0.76 : me.flash ? 1.3 : u.run ? 1.18 : 1) +
-    ")";
   show("board", stats);
   if (stats) hudMarkup("standings", table());
   let ctx = $("radar").getContext("2d");

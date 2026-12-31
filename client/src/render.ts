@@ -7,6 +7,7 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { pilot, device, distant } from "./models";
 import { harbor } from "./harbor";
 import { beaconDisplay } from "./beacons";
+import { WeaponMotion } from "./gunfeel";
 import {
   layout,
   gear,
@@ -112,6 +113,46 @@ const hand = gear.map((_, i) => {
   g.scale.setScalar(0.82);
   return g;
 });
+const recoil = new WeaponMotion();
+export function kick(id: number) {
+  recoil.fire(id);
+}
+
+// One additive sprite shared by all first-person weapons. The centre stays
+// compact so a close target is still readable during sustained fire.
+function muzzleSprite() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext("2d")!;
+  ctx.translate(64, 64);
+  const bloom = ctx.createRadialGradient(0, 0, 1, 0, 0, 64);
+  bloom.addColorStop(0, "#fff");
+  bloom.addColorStop(0.17, "#ffffffcb");
+  bloom.addColorStop(0.48, "#ffffff35");
+  bloom.addColorStop(1, "#ffffff00");
+  ctx.fillStyle = bloom;
+  ctx.fillRect(-64, -64, 128, 128);
+  for (let j = 0; j < 8; j++) {
+    ctx.rotate(Math.PI / 4);
+    ctx.beginPath();
+    ctx.moveTo(-7, 0);
+    ctx.lineTo(0, j % 2 ? 40 : 63);
+    ctx.lineTo(7, 0);
+    ctx.fill();
+  }
+  const sprite = new T.Sprite(new T.SpriteMaterial({
+    map: new T.CanvasTexture(canvas), blending: T.AdditiveBlending,
+    transparent: true, depthTest: false, depthWrite: false, toneMapped: false,
+  }));
+  sprite.visible = false;
+  sprite.renderOrder = 5;
+  overlay.add(sprite);
+  return sprite;
+}
+const muzzle = muzzleSprite();
+const whiteHot = new T.Color(0xffffff);
+const cross = document.getElementById("cross");
+let lastGap = -1;
 scene.add(cam);
 // Soft contact under all feet in a single transparent draw, without shadow maps.
 const contact = new T.InstancedMesh(
@@ -242,21 +283,30 @@ export function burst(x, y, z, c, count = 10, streak = 0) {
   sparks.instanceColor.needsUpdate = true;
 }
 export function flash(p, id, rays, self) {
-  p.flash = [0.09, 0.058, 0.15, 0.14, 0.08, 0.045][id];
+  if (!self) p.flash = [0.09, 0.058, 0.15, 0.14, 0.08, 0.045][id];
+  const start = new T.Vector3(p.x, eye(p) - 0.3, p.z);
+  if (self && rays.length) {
+    if (viewModel.children[0] === hand[id] && hand[id].visible) {
+      hand[id].localToWorld(start.set(0, 0, hand[id].userData.muzzleZ));
+      // Match the weapon overlay to the world camera, including zoom.
+      const ratio = lens.projectionMatrix.elements[5] / cam.projectionMatrix.elements[5];
+      start.x *= ratio;
+      start.y *= ratio;
+    } else start.set(0, -0.06, -0.7);
+    cam.localToWorld(start);
+  }
   for (let [x, y, z] of rays) {
     let m = beamPool[ptr++ % beamPool.length],
-      a = self
-        ? hand[id].visible
-          ? cam.localToWorld(hand[id].localToWorld(new T.Vector3(0, 0, hand[id].userData.muzzleZ)))
-          : cam.localToWorld(new T.Vector3(0, -0.06, -0.7))
-        : new T.Vector3(p.x, eye(p) - 0.3, p.z),
+      a = start,
       b = new T.Vector3(x, y, z);
     m.visible = true;
     m.position.lerpVectors(a, b, 0.5);
     m.lookAt(b);
-    m.scale.z = a.distanceTo(b);
+    // A fixed world-space width would cover the target at 28° scoped FOV.
+    const width = self ? (id === 3 ? 0.46 : 0.72) * (1 - 0.68 * aim) : 1;
+    m.scale.set(width, width, a.distanceTo(b));
     m.material.color.set(gear[id][2]);
-    m.material.opacity = 1;
+    m.material.opacity = self ? (id === 3 ? 0.54 : 0.82) : 0.9;
     const material = layout(p.map).find(
       (b) =>
         Math.abs(x - b.x) <= b.w / 2 + 0.01 &&
@@ -280,12 +330,15 @@ export function flash(p, id, rays, self) {
 }
 export const mouse = { x: 0, y: 0 };
 let bob = 0,
+  sprint = 0,
   aim = 0,
   swap = 0,
   last = -1;
 export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
   renderer.info.reset();
   const home = !me || r?.phase === "lobby";
+  muzzle.visible = false;
+  if (home || me.dead) recoil.id = -1;
   for (let [id, a] of actors)
     if (
       home ||
@@ -438,7 +491,7 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
       me.reload ||
       u.fire ||
       me.dead ||
-      me.flash ||
+      recoil.id === id ||
       u.run
     )
       me.inspect = 0;
@@ -453,9 +506,16 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
     swap = Math.max(0, swap - dt);
     const moving = me.ground && (u.f || u.r);
     const rushing = me.dashWait > dashCooldown - dashTicks;
-    aim = T.MathUtils.damp(aim, zoom ? 1 : 0, 19, dt);
+    aim = T.MathUtils.damp(aim, zoom ? 1 : 0, 23, dt);
+    recoil.update(id, dt, aim, opts.bob);
+    const gap = Math.round((id === 3 ? 10 : 6) + recoil.gap +
+      (moving && u.run ? 2 : 0) - aim * (id === 3 ? 4 : 2));
+    if (cross && gap !== lastGap) {
+      cross.style.setProperty("--gap", gap + "px");
+      lastGap = gap;
+    }
     bob += dt * (u.run ? 15 : 10);
-    let sway = moving && opts.bob ? Math.sin(bob) * 0.024 : 0;
+    let sway = moving && opts.bob ? Math.sin(bob) * 0.024 * (1 - 0.8 * aim) : 0;
     me.landed = Math.max(0, (me.landed || 0) - dt * 0.36);
     cam.position.set(me.x, eye(me) + sway - (opts.bob ? me.landed : 0), me.z);
     cam.rotation.set(
@@ -492,11 +552,12 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
     );
     const rhythm = [1, 1.28, 0.78, 0.93, 1.45, 0.65][id];
     const breath = opts.bob ? 0.004 * Math.sin(t * 2.9 * rhythm) : 0;
-    const sprint = u.run && moving && !zoom && !u.fire ? 0.095 * rhythm : 0;
+    const lowered = u.run && moving && !zoom && !u.fire && recoil.id < 0;
+    sprint = T.MathUtils.damp(sprint, lowered ? 0.095 * rhythm : 0, lowered ? 16 : 36, dt);
     m.position.set(
       (0.243 + sway) * (1 - aim) - inspect * 0.21,
       -0.186 +
-        breath -
+        breath + recoil.pitch * 0.095 -
         sprint +
         inspect * 0.106 +
         aim * (id === 0 ? 0.065 : 0.033) -
@@ -504,22 +565,29 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
         swap +
         sway * (1 - aim) -
         (rushing ? 0.05 : 0),
-      -0.757 - inspect * 0.062 - aim * 0.015 + (me.flash || 0) * 0.42,
+      -0.757 - inspect * 0.062 - aim * 0.015 + recoil.back,
     );
     m.scale.setScalar(0.82 + 0.003 * (me.charge || 0));
     m.rotation.set(
-      (me.flash || 0) - drop * 0.44 + 0.038 * (1 - aim),
+      recoil.pitch - drop * 0.44 + 0.038 * (1 - aim),
       0.275 * (1 - aim) +
         drop * [0.41, -0.23, 0.27, 0.62, 0.32, -0.51][id] +
         inspect * [1.04, 1.18, 0.94, 1.24, 1.14, 0.73][id],
-      sprint * 3 +
+      sprint * 3 + recoil.roll +
         drop * (0.52 + id * 0.105) -
         sway * 1.4 +
         inspect * (phase - 0.5) * [1.9, -2.3, 1.4, 2.2, -1.9, 3.8][id],
     );
     m.updateMatrix();
     for (const pose of m.userData.arms) pose();
-    me.flash = Math.max(0, (me.flash || 0) - dt);
+    if (m.visible && recoil.glow > 0) {
+      m.localToWorld(muzzle.position.set(0, 0, m.userData.muzzleZ - 0.025));
+      muzzle.scale.setScalar(recoil.glow * 2);
+      muzzle.material.color.set(gear[id][2]).lerp(whiteHot, 0.33);
+      muzzle.material.rotation = t * 13;
+      muzzle.material.opacity = (opts.bob ? 0.91 : 0.52) * (1 - aim * 0.5);
+      muzzle.visible = true;
+    }
   }
   for (const m of shock)
     if (m.visible) {
