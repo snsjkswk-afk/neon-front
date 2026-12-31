@@ -39,7 +39,7 @@ function navigation(p) {
   return mesh;
 }
 const dist = (p, q) => Math.hypot(p.x - q.x, p.z - q.z);
-function route(p, x, z) {
+function route(p, x, z, clearExit = false) {
   const mesh = navigation(p);
   const src =
     mesh.get(Math.round(p.z) * 100 + Math.round(p.x)) ||
@@ -55,11 +55,15 @@ function route(p, x, z) {
       }
       return path;
     }
-    for (let next of n.links)
+    for (let next of n.links) {
+      // A patrol across the street should cross beyond the spawn sightline.
+      // Otherwise the shortest route can turn back into the lane just cleared.
+      if (clearExit && next.z === 0 && Math.abs(next.x) > 19) continue;
       if (!prev.has(next)) {
         prev.set(next, n);
         q.push(next);
       }
+    }
   }
   return [];
 }
@@ -234,7 +238,8 @@ export function think(r, p, beacon = null) {
       x = (Math.random() - 0.5) * 44;
       z = Math.random() * 20 - 13;
     }
-    p.path = port ? portRoute(p, x, z, y) : route(p, x, z);
+    const clearExit = r.map === "天际都市" && r.mode === "TDM" && p.safe > 0 && !order;
+    p.path = port ? portRoute(p, x, z, y) : route(p, x, z, clearExit);
     p.stuck = 0;
   }
   n ??= p.path.at(-1);

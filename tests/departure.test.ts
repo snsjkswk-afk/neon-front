@@ -2,6 +2,29 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { begin, step } from "../server/match.ts";
 
+test("天际都市 / 对侧巡逻目标不会让队友折回出生点正前方", (t) => {
+  // Select a patrol behind the shop on the opposite side of the lane.
+  t.mock.method(Math, "random", () => 0.1);
+  for (const team of [0, 1]) {
+    const r = {
+      mode: "TDM", map: "天际都市", ai: true, difficulty: 1,
+      goal: 50, duration: 90, ps: [{ id: "player", kit: 0, team }],
+      emit() {}, lobby() {},
+    };
+    begin(r);
+    r.ticks = -1;
+    const allies = r.ps.filter((q) => q.bot && q.team === team);
+    for (let i = 0; i < 60; i++) {
+      step(r);
+      for (const q of allies) {
+        if (Math.abs(q.x) < 28.2 && Math.abs(q.x) > 20)
+          assert.ok(Math.abs(q.z) >= 0.8, `队友挡住出口 ${q.x}, ${q.z}`);
+      }
+    }
+    assert.ok(allies.some((q) => Math.abs(q.x) < 20));
+  }
+});
+
 for (const map of ["日落", "深夜", "天际都市", "极地基地"]) {
   test(map + " / TDM allies clear both bunker exits and yield the centre", () => {
     for (const team of [0, 1]) {
