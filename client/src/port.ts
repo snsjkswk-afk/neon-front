@@ -31,6 +31,8 @@ import {
 } from "./portCraft";
 import { neighbourhood, stores } from "./portLandmarks";
 import { waterfrontLife } from "./waterfront";
+import { streetFaces } from "./portFaces";
+import { portLight } from "./portLight";
 import { obscured } from "./portSight";
 function villa(o, b, detail) {
   const { x, z, w, h, d, k } = b;
@@ -139,7 +141,27 @@ function villa(o, b, detail) {
 // The sun and fill lights are fixed in this district. For low and medium
 // quality, evaluate their diffuse contribution once when the city is built.
 // Keep the full material and shadow receivers for high and ultra quality.
-const daylight = new T.MeshBasicMaterial({ vertexColors: true });
+// Weathered plaster grain in world units so a large facade never stretches
+// one texture across its entire width.
+function plaster() {
+  let seed = 6720;
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const map = canvas(128, 128, (c) => {
+    c.fillStyle = "#f1f1f1";
+    c.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 5000; i++) {
+      c.fillStyle = i % 4 ? "#ffffff58" : "#71524519";
+      c.fillRect(128 * rand(), 128 * rand(), 1 + rand() * 2, 1);
+    }
+    for (let i = 0; i < 60; i++) {
+      c.fillStyle = "#a067400e";
+      c.fillRect(128 * rand(), 128 * rand(), 3 + rand() * 18, 2 + rand() * 7);
+    }
+  });
+  map.wrapS = map.wrapT = T.RepeatWrapping;
+  map.anisotropy = 1;
+  return map;
+}
 function staticDaylight(source: T.BufferGeometry) {
   const { position, normal, color } = source.attributes;
   const light = new T.BufferAttribute(new Float32Array(position.count * 3), 3);
@@ -152,19 +174,21 @@ function staticDaylight(source: T.BufferGeometry) {
     const cool = Math.max(n.dot(fill), 0);
     light.setXYZ(
       i,
-      color.getX(i) * (0.18 + 0.004 * n.y + 0.575 * warm + 0.245 * cool),
-      color.getY(i) * (0.174 + 0.077 * n.y + 0.341 * warm + 0.33 * cool),
-      color.getZ(i) * (0.214 + 0.082 * n.y + 0.16 * warm + 0.395 * cool),
+      color.getX(i) * (0.235 + 0.01 * n.y + 0.88 * warm + 0.21 * cool),
+      color.getY(i) * (0.242 + 0.077 * n.y + 0.50 * warm + 0.29 * cool),
+      color.getZ(i) * (0.34 + 0.082 * n.y + 0.21 * warm + 0.44 * cool),
     );
   }
   const geo = new T.BufferGeometry();
   geo.setAttribute("position", position);
   geo.setAttribute("color", light);
+  geo.setAttribute("normal", normal);
+  geo.setAttribute("uv", source.attributes.uv);
   geo.boundingBox = source.boundingBox;
   geo.boundingSphere = source.boundingSphere;
   return geo;
 }
-function flatten(o, local = false) {
+function flatten(o, lighting, daylight, masonry, local = false) {
   o.updateMatrixWorld(true);
   const inv = o.matrixWorld.clone().invert();
   const parts = [];
@@ -213,9 +237,13 @@ function flatten(o, local = false) {
     const mesh = sector.children[0];
     // Bake contact darkening into the merged vertex colours, including at
     // street and cellar level. No screen-space pass is needed on low quality.
-    const { position, color } = mesh.geometry.attributes;
+    const { position, color, normal, uv } = mesh.geometry.attributes;
     for (let i = 0; i < position.count; i++) {
       const y = position.getY(i);
+      const nx = Math.abs(normal.getX(i)), ny = Math.abs(normal.getY(i));
+      const nz = Math.abs(normal.getZ(i));
+      uv.setXY(i, (nx > ny && nx > nz ? position.getZ(i) : position.getX(i)) / 2.5,
+        (ny > nx && ny > nz ? position.getZ(i) : y) / 2.5);
       const base = y < -0.05 ? -3.2 : y > 3.56 ? 3.6 : 0;
       const k = 1 - 0.24 * Math.max(0, 1 - Math.abs(y - base) / 1.35);
       color.setXYZ(
@@ -225,11 +253,18 @@ function flatten(o, local = false) {
         color.getZ(i) * (0.15 + 0.85 * k),
       );
     }
-    if (local) mesh.castShadow = false;
-    const { geometry, material } = mesh;
+    mesh.castShadow = false;
+    const { geometry } = mesh;
+    // Cast the full silhouette even when the player faces away from it.
+    if (!local) {
+      const caster = new T.BufferGeometry();
+      caster.setAttribute("position", position);
+      lighting.add(caster);
+    }
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
-    visible.push({ mesh, material, geometry, baked: staticDaylight(geometry) });
+    const baked = staticDaylight(geometry);
+    visible.push({ mesh, geometry, baked, faces: streetFaces(geometry, baked) });
   }
   bake(o);
   return (camera, quality, view: T.Frustum) => {
@@ -241,15 +276,14 @@ function flatten(o, local = false) {
         view.intersectsBox(bounds) &&
         !obscured(camera, bounds);
     }
-    for (const { mesh, geometry, material, baked } of visible) {
-      mesh.material = quality < 2 ? daylight : material;
+    for (const { mesh, geometry, baked, faces } of visible) {
+      mesh.material = quality < 2 ? daylight : masonry;
       mesh.geometry = quality < 2 ? baked : geometry;
       const box = geometry.boundingBox;
-      // Off-screen structures can still cast a shadow in high quality.
       mesh.visible =
-        ((!local && quality >= 2) ||
-          (view.intersectsBox(box) && !obscured(camera, box))) &&
-        (!local || box.distanceToPoint(camera) < (quality === 1 ? 20 : 32));
+        view.intersectsBox(box) && !obscured(camera, box) &&
+        (!local || box.distanceToPoint(camera) < (quality === 1 ? 20 : 32)) &&
+        faces(camera);
     }
   };
 }
@@ -270,13 +304,23 @@ function floorTex() {
         const light = lane ? 66 : z >= 19 ? 72 : 77;
         c.fillStyle =
           "hsl(" + (24 + rand() * 12) + " 29% " + (light + rand() * 6) + "%)";
-        c.fillRect(x, z, 0.978, 0.479);
+        c.fillRect(x, z, 0.969, 0.465);
+        c.fillStyle = "#fff3ce75";
+        c.fillRect(x + .025, z + .424, .92, .04);
+        c.fillRect(x + .934, z + .03, .035, .4);
       }
     for (const z of [-3.5, 3.5, 18.5, 29.5]) {
       c.fillStyle = "#a57054";
       c.fillRect(-42, z, 84, 0.22);
       c.fillStyle = "#efe1c9";
       c.fillRect(-42, z + 0.24, 84, 0.14);
+      c.fillStyle = "#315c63";
+      c.fillRect(-42, z - .13, 84, .105);
+      for (let x = -42; x < 42; x += .5) {
+        c.fillStyle = "#edca90";
+        c.fillRect(x, z - .13, .06, .35);
+        c.fillRect(x + .22, z + .05, .12, .12);
+      }
     }
     for (let r = 2; r < 5; r += 1.6) {
       c.strokeStyle = "#a87d55";
@@ -314,17 +358,6 @@ function floorTex() {
       c.fillRect(x - 0.13, z - 0.13, b.w + 0.26, b.d + 0.26);
       c.fillStyle = "#2c244021";
       c.fillRect(x - 0.05, z - 0.05, b.w + 0.1, b.d + 0.1);
-      if (b.y - b.h / 2 > 0.6 && b.k !== "roof" && b.k !== "deck") continue;
-      c.fillStyle = "#38365139";
-      c.beginPath();
-      c.moveTo(x + b.w, z);
-      c.lineTo(x + b.w, z + b.d);
-      c.lineTo(x, z + b.d);
-      c.lineTo(x - h * 0.62, z + b.d - h * 0.77);
-      c.lineTo(x - h * 0.62, z - h * 0.77);
-      c.lineTo(x + b.w - h * 0.62, z - h * 0.77);
-      c.lineTo(x + b.w, z);
-      c.fill();
     }
     // Paint the interiors and door thresholds on the existing pavement atlas.
     for (const s of [-1, 1]) {
@@ -602,12 +635,21 @@ function beacon(o) {
   }
 }
 function fountain(o) {
+  const ripple = new T.TorusGeometry(.14,.014,3,8);
   tube(o, stone, -4.8, 0.54, 4.85, 4.05, 1.08, 4.05, 1, 8);
   tube(o, chalk, -4.8, 1.12, 4.85, 4.28, 0.23, 4.28, 1, 8);
   tube(o, 0x49b9c9, -4.8, 1.245, 4.85, 3.77, 0.033, 3.77, 1, 8);
+  tube(o, stone, -4.8, 1.69, 4.85, .67, .92, .67, .72, 8);
+  tube(o, brass, -4.8, 1.39, 4.85, .84, .14, .84, .87, 8);
+  tube(o, teal, -4.8, 1.61, 4.85, .66, .13, .66, .94, 8);
   tube(o, sand, -4.8, 2.38, 4.85, 0.84, 0.52, 0.84, 2.4);
+  tube(o, brass, -4.8, 2.62, 4.85, 2.09, .07, 2.09, 1, 8);
+  tube(o, 0x46bbcf, -4.8, 2.66, 4.85, 1.9, .03, 1.9, 1, 8);
   for (let i = 0; i < 8; i++) {
     const a = (i * pi) / 4;
+    const ring = box(o, 0xabefed, -4.8 + .96*Math.cos(a), 1.27, 4.85 + .96*Math.sin(a), 1,1,1,true);
+    ring.geometry = ripple;
+    ring.rotation.x = pi / 2;
     tube(
       o,
       0x90d3d9,
@@ -685,15 +727,20 @@ function waterfront(o, detail) {
   }
 }
 
-export function buildPort(root, sign) {
+export function buildPort(root, sign, renderer) {
+  const lighting = portLight(renderer);
+  const map = plaster();
+  const daylight = lighting.shade(new T.MeshBasicMaterial({ vertexColors: true, map }));
+  const masonry = lighting.shade(new T.MeshStandardMaterial({
+    map, vertexColors: true, roughness: 0.85, flatShading: true,
+  }));
   const o = group(root),
     detail = group(root),
     ground = group(root);
   const paving = floorTex();
-  const street = new T.MeshStandardMaterial({ map: paving, roughness: 1 });
-  // Paving already contains the sun shadows and all faces point straight up.
-  const litStreet = new T.MeshBasicMaterial({ map: paving });
-  litStreet.color.setRGB(0.93, 0.9, 0.86);
+  const street = lighting.shade(new T.MeshStandardMaterial({ map: paving, roughness: 1 }));
+  const litStreet = lighting.shade(new T.MeshBasicMaterial({ map: paving }));
+  litStreet.color.setRGB(1.16, 0.98, 0.84);
   for (const b of sunset) {
     const { k, x, y, z, w, h, d } = b;
     if (k === "slab" || k === "cellar") {
@@ -1117,11 +1164,13 @@ export function buildPort(root, sign) {
     tube(o, clay, x, h + 1.2, z, 13, 2.49, 14, 0.23, 4).rotation.y = pi / 4;
     cypress(o, x + 5, h * 0.14, z, 8.8);
   }
-  const blocks = flatten(o);
-  const lod = flatten(detail, true);
-  const animate = waterfrontLife(root);
+  const blocks = flatten(o, lighting, daylight, masonry);
+  const lod = flatten(detail, lighting, daylight, masonry, true);
+  const animate = waterfrontLife(root, lighting);
   return (cam, quality, t) => {
+    lighting.update();
     const view = animate(t, quality, cam);
+    if (!view) return;
     for (const panel of ground.children)
       panel.material = quality >= 2 ? street : litStreet;
     blocks(cam.position, quality, view);

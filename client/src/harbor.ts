@@ -38,7 +38,34 @@ export function sign(
   m.position.set(x, y, z);
   m.rotation.y = angle;
 }
-export function harbor(scene) {
+// Seamless value noise with mipmaps keeps distant banks stable as the view turns.
+function cloudField() {
+  let seed = 9871;
+  const field = new Float32Array(256 * 256);
+  for (let size = 8, weight = 0.49; size <= 128; size *= 2, weight *= 0.55) {
+    const grid = Float32Array.from({length: size * size},
+      () => (seed = seed * 16807 % 2147483647) / 2147483647);
+    const at = (x, y) => grid[(y % size) * size + x % size];
+    const ease = (x) => x * x * (3 - 2 * x);
+    for (let y = 0; y < 256; y++) {
+      const v = y * size / 256, j = Math.floor(v), b = ease(v - j);
+      for (let x = 0; x < 256; x++) {
+        const u = x * size / 256, i = Math.floor(u), a = ease(u - i);
+        const top = at(i,j)*(1-a) + at(i+1,j)*a;
+        const bottom = at(i,j+1)*(1-a) + at(i+1,j+1)*a;
+        field[y*256+x] += (top + (bottom-top)*b) * weight;
+      }
+    }
+  }
+  const tex = new T.DataTexture(Uint8Array.from(field, x => Math.min(255,x*240)),256,256,T.RedFormat);
+  tex.wrapS = tex.wrapT = T.RepeatWrapping;
+  tex.generateMipmaps = true;
+  tex.minFilter = T.LinearMipmapLinearFilter;
+  tex.magFilter = T.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+export function harbor(scene, renderer) {
   let seed = 68;
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const sky = new T.Mesh(
@@ -46,28 +73,87 @@ export function harbor(scene) {
     new T.ShaderMaterial({
       side: T.BackSide,
       depthWrite: false,
-      uniforms: { time: { value: 0 }, night: { value: 0 }, port: { value: 0 } },
+      uniforms: {
+        field: { value: cloudField() },
+        time: { value: 0 },
+        climate: { value: 0 },
+        port: { value: 0 },
+        linearOutput: { value: false },
+      },
       vertexShader:
         "varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
-      fragmentShader: `varying vec3 v;uniform float time,night,port;
+      fragmentShader: `varying vec3 v;uniform float time,port,climate;
+ uniform bool linearOutput;
+ uniform sampler2D field;
+ vec3 sunset(vec3 d,float s){
+   float h=max(0.,d.y);
+   vec3 sky=mix(vec3(1.,.68,.41),vec3(.96,.47,.5),smoothstep(.02,.25,h));
+   sky=mix(sky,vec3(.225,.31,.61),smoothstep(.12,.60,h));
+   sky=mix(sky,vec3(.055,.18,.39),smoothstep(.46,.97,h));
+   float glow=exp(-s*3.);
+   sky+=vec3(.51,.41,.13)*glow;
+   // Two wind layers projected onto the sky dome, continuous at every heading.
+   vec2 uv=d.xz*.12/(h+.17)+vec2(time*.0013,.113);
+   float bank=texture2D(field,uv).r;
+   float curl=texture2D(field,uv*2.43+.17+time*.00045).r;
+   float wisp=texture2D(field,uv*5.8+curl*.045).r;
+   float density=bank*.66+curl*.23+wisp*.11;
+   float cover=smoothstep(.48,.54,density)*smoothstep(.035,.135,h);
+   vec3 shade=mix(vec3(.86,.37,.45),vec3(.33,.29,.53),smoothstep(.07,.5,h));
+   vec3 rim=mix(vec3(1.,.57,.39),vec3(1.,.89,.53),glow);
+   vec3 cloud=mix(rim,shade,smoothstep(.50,.625,density));
+   sky=mix(sky,cloud+glow*vec3(.29,.14,.04),cover*.91);
+   sky+=vec3(.42,.19,.045)*exp(-abs(s-.08)*13.);
+   sky=mix(sky,vec3(1.,.98,.81),1.-smoothstep(.081,.085,s));
+   // Distant islands stay fixed as the wind moves the cloud layers.
+   vec2 coast=d.xz*vec2(.58,.37);
+   float gap=1.-smoothstep(.05,.31,abs(d.x-.32));
+   float farPeak=texture2D(field,coast).r*.18-.025-.067*gap;
+   float nearPeak=texture2D(field,coast*1.7+.42).r*.175-.052-.08*gap;
+   vec3 haze=vec3(.78,.48,.47)+glow*vec3(.34,.21,.06);
+   sky=mix(sky,haze,.66*(1.-smoothstep(farPeak,farPeak+.003,d.y)));
+   return mix(sky,haze*vec3(.69,.75,.9),.8*(1.-smoothstep(nearPeak,nearPeak+.002,d.y)));
+ }
+ vec3 twilight(vec3 d){
+   float h=max(0.,d.y);
+   vec2 uv=d.xz*.16/(h+.25)+vec2(.001*time,.0);
+   float cloud=texture2D(field,uv).r*.78+texture2D(field,uv*3.4).r*.22;
+   if(climate==1.){
+     vec3 col=mix(vec3(.8,.81,.96),vec3(.06,.14,.32),smoothstep(.01,.58,h));
+     float ridge=.43+.09*sin(d.z*6.+time*.06)+.14*(cloud-.45);
+     float veil=exp(-abs(h-ridge)*9.)*smoothstep(.16,.45,h);
+     col+=vec3(.08,.57,.42)*veil*(.45+cloud);
+     return col+vec3(.24,.15,.33)*exp(-abs(h-ridge-.15)*12.);
+   }
+   bool neon=climate==2.;
+   vec3 horizon=neon?vec3(.51,.17,.49):vec3(.21,.35,.55);
+   vec3 zenith=neon?vec3(.06,.03,.18):vec3(.014,.036,.12);
+   vec3 col=mix(horizon,zenith,smoothstep(-.13,.53,h));
+   col+=smoothstep(.47,.72,cloud)*(neon?vec3(.22,.065,.26):vec3(.07,.12,.18));
+   float moon=distance(d,normalize(vec3(1.,.55,-.47)));
+   col+=vec3(.15,.34,.49)*exp(-moon*6.);
+   return mix(col,vec3(.75,.96,1.),1.-smoothstep(.044,.047,moon));
+ }
  void main(){
  vec3 d=normalize(v);
  float y=d.y;
- float s=distance(normalize(mix(vec3(.46,.145,-1.),vec3(.34,.16,1.),min(1.,port))),d);
- vec3 col=mix(vec3(1.,.57,.32),vec3(.315,.40,.66),smoothstep(-.1,.26,y));
- col=mix(col,vec3(.035,.14,.31),smoothstep(.14,.55,y));
+ float s=distance(normalize(mix(vec3(.46,.145,-1.),vec3(.34,.16,1.),port)),d);
+ vec3 col;
  if(port>.5){
-   col=mix(vec3(1.,.59,.29),vec3(.78,.39,.41),smoothstep(-.04,.22,y));
-   col=mix(col,vec3(.09,.25,.47),smoothstep(.03,.65,y));
-   col+=vec3(.38,.22,.07)*exp(-s*5.);
- }else col+=vec3(.78,.35,.04)*exp(-s*5.);
- float band = y + .017*sin(8.*d.x+time*.02)+.008*sin(19.*d.z);
- float clouds = smoothstep(.35,.94,sin(53.*band+1.4*sin(5.*d.x))* .54+.46);
- col+=vec3(.19,.105,.082)*clouds*smoothstep(.03,.17,y)*(1.-smoothstep(.22,.49,y));
- col+=vec3(.18,.08,.025)*exp(-abs(y-.035)*14.);
- col=mix(col,col*vec3(.085,.18,.37),night);
- if(s<.105&&(port>.5||y>.137||fract(y*91.)>.25))col=mix(vec3(1.,.94,.68),vec3(.48,.9,1.),night);
- if(port>1.5)col=pow(max(vec3(0.),col),vec3(2.2));
+   col=sunset(d,s);
+ }else if(climate>0.){
+   col=twilight(d);
+ }else{
+   col=mix(vec3(1.,.57,.32),vec3(.315,.40,.66),smoothstep(-.1,.26,y));
+   col=mix(col,vec3(.035,.14,.31),smoothstep(.14,.55,y));
+   col+=vec3(.78,.35,.04)*exp(-s*5.);
+   float band = y + .017*sin(8.*d.x+time*.02)+.008*sin(19.*d.z);
+   float clouds = smoothstep(.35,.94,sin(53.*band+1.4*sin(5.*d.x))* .54+.46);
+   col+=vec3(.19,.105,.082)*clouds*smoothstep(.03,.17,y)*(1.-smoothstep(.22,.49,y));
+   col+=vec3(.18,.08,.025)*exp(-abs(y-.035)*14.);
+   if(s<.105&&(y>.137||fract(y*91.)>.25))col=vec3(1.,.94,.68);
+ }
+ if(linearOutput)col=pow(max(vec3(0.),col),vec3(2.2));
  gl_FragColor=vec4(col,1.);
  }`,
     }),
@@ -160,7 +246,7 @@ export function harbor(scene) {
       ice = name === "极地基地";
     const dock = name === "深夜";
     const vehicle = group(map);
-    if (name === "日落") return { map, vehicle, detail: buildPort(map, sign) };
+    if (name === "日落") return { map, vehicle, detail: buildPort(map, sign, renderer) };
     if (city) {
       const skylineBlocks: T.BoxGeometry[] = [];
       for (let s of [-1, 1])
@@ -561,10 +647,11 @@ export function harbor(scene) {
     );
     // The port renders its own water. Shade ocean and sky after opaque streets.
     sea.visible = !city && !port;
-    sky.renderOrder = port ? 2 : 0;
+    sky.renderOrder = 2;
     town.visible = !ice && !port;
     sun.color.set(port ? 0xffca8a : ice ? 0xc5ecff : city ? 0xfbb2ef : 0xffd4a3);
     rotors.forEach((o) => (o.visible = !port && !ice && !city && !night));
+    bits.visible = !port;
     bits.material.size = ice ? 0.125 : 0.048;
     bits.material.color.set(ice ? 0xffffff : 0xffc875);
     if (ice) {
@@ -588,8 +675,9 @@ export function harbor(scene) {
     lobby.visible = home;
     sky.position.copy(cam.position);
     sky.material.uniforms.time.value = t;
-    sky.material.uniforms.night.value = +night;
-    sky.material.uniforms.port.value = port ? (quality >= 2 ? 2 : 1) : 0;
+    sky.material.uniforms.port.value = +port;
+    sky.material.uniforms.climate.value = home ? 0 : ice ? 1 : city ? 2 : night ? 3 : 0;
+    sky.material.uniforms.linearOutput.value = !home && quality >= 2;
     sun.position.set(24, port ? 31 : 40, port ? 30 : -30);
     sun.intensity = port ? 2.05 : night ? 0.74 : 2.65 + 0.15 * Math.sin(t * 0.4);
     hemi.intensity = port ? 1.08 : night ? 1.06 : 1.45;

@@ -48,7 +48,7 @@ const projected = new T.Vector3(),
 const scene = new T.Scene(),
   cam = new T.PerspectiveCamera(70, 1, 0.045, 300);
 cam.rotation.order = "YXZ";
-const stage = harbor(scene);
+const stage = harbor(scene, renderer);
 const displayBeacons = beaconDisplay(scene);
 const key = new T.DirectionalLight(0xcceaff, 1.45);
 key.position.set(-3, 12, 6);

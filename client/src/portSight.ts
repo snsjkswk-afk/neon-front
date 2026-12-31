@@ -51,6 +51,34 @@ const blockers = sunset
     } as const;
   });
 
+// The street slabs meet edge to edge at y=0, but their centres are at
+// different heights. Use their shared top surface for the cellar test.
+// Extend the covered interval only across touching slabs, never a stairwell.
+const street = sunset
+  .filter(
+    (b) =>
+      (b.k === "slab" || b.k === "cellar") && Math.abs(b.y + b.h / 2) < 0.0001,
+  )
+  .sort((a, b) => a.z - a.d / 2 - (b.z - b.d / 2));
+
+function behindStreet(eye: Point, min: Point, max: Point) {
+  const a = eye.y / (eye.y - min.y),
+    b = eye.y / (eye.y - max.y);
+  const near = Math.max(a, b),
+    far = Math.min(a, b);
+  const left = eye.x + (min.x - eye.x) * (min.x < eye.x ? near : far);
+  const right = eye.x + (max.x - eye.x) * (max.x > eye.x ? near : far);
+  let start = eye.z + (min.z - eye.z) * (min.z < eye.z ? near : far);
+  const end = eye.z + (max.z - eye.z) * (max.z > eye.z ? near : far);
+  for (const slab of street) {
+    if (slab.z - slab.d / 2 > start) break;
+    if (left <= slab.x - slab.w / 2 || right >= slab.x + slab.w / 2) continue;
+    start = Math.max(start, slab.z + slab.d / 2);
+    if (start > end) return true;
+  }
+  return false;
+}
+
 // Project both ends of the box onto a wall plane. A loose bound can only
 // cause extra drawing. The complete projection must fit behind ONE wall.
 function covered(
@@ -69,6 +97,11 @@ function covered(
 }
 
 export function obscured(eye: Point, { min, max }: Bounds) {
+  if (
+    ((eye.y > 0.01 && max.y < -0.01) || (eye.y < -0.01 && min.y > 0.01)) &&
+    behindStreet(eye, min, max)
+  )
+    return true;
   for (const { a, u, v, plane, left, right, bottom, top } of blockers) {
     const offset = plane - eye[a];
     if (

@@ -31,12 +31,20 @@ function sea(root) {
         float b=sin(d.y*7.-t*1.5+sin(d.x*.9+t*1.3)+.41*sin(d.x*2.));
         float c=sin(d.y*12.+d.x*.48+t*1.35);
         float chop=a*.46+b*.36+c*.18;
-        float sun=pow(max(0.,dot(normalize(v.xz),normalize(vec2(.34,1.)))),32.);
-        vec3 col=mix(vec3(.018,.24,.32),vec3(.14,.56,.53),chop*.34+.44);
-        col=mix(col,vec3(.86,.38,.16),sun*.58);
-        col+=smoothstep(.53,.78,chop)*mix(vec3(.28,.31,.32),vec3(1.,.84,.39),sun);
-        col=mix(col,vec3(1.,.87,.65),smoothstep(.71,1.,cos(d.y*2.4+a*.38+t))*max(0.,1.-(d.y-32.)*.45));
-        gl_FragColor=vec4(mix(col,vec3(.79,.45,.32),smoothstep(35.,125.,length(p-cameraPosition))),1.);
+        float sun=max(0.,dot(normalize(v.xz),normalize(vec2(.34,1.))));
+        float path=pow(sun,48.);
+        float distanceToEye=length(p-cameraPosition);
+        float horizon=smoothstep(16.,102.,distanceToEye);
+        float fresnel=pow(clamp(1.+v.y-.13*chop,0.,1.),4.);
+        vec3 deep=mix(vec3(.008,.102,.17),vec3(.037,.45,.43),.5+.49*chop);
+        vec3 reflection=mix(vec3(.48,.34,.47),vec3(1.,.41,.16),pow(sun,6.));
+        vec3 col=mix(deep,reflection,fresnel*.61);
+        float aa=clamp(fwidth(chop)*.26,.035,.34);
+        float glint=smoothstep(.68-aa,.70+aa,chop+path*.5);
+        col+=glint*mix(vec3(.18,.30,.31),vec3(1.52,.92,.34),path)*(1.-horizon);
+        float foam=1.-smoothstep(0.,1.25,d.y-31.8+.23*a);
+        col=mix(col,vec3(.72,.87,.8),foam*smoothstep(-.36,.57,chop));
+        gl_FragColor=vec4(mix(col,vec3(.89,.49,.33)+path*vec3(.3,.29,.12),horizon),1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -49,7 +57,7 @@ function sea(root) {
   return time;
 }
 
-export function waterfrontLife(root) {
+export function waterfrontLife(root, lighting) {
   const time = sea(root);
   const placements: Record<string, Placement[]> = {
     Lamp: [
@@ -222,13 +230,21 @@ export function waterfrontLife(root) {
     dummy.updateMatrix();
     return dummy.matrix;
   }
+  let lastQuality = -1;
+  const previous = new T.Matrix4();
   function cull(cam: T.Camera, quality: number, t: number) {
     cam.updateMatrixWorld();
     view.setFromProjectionMatrix(
       clip.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse),
     );
+    const changed = lastQuality !== quality || !previous.equals(clip);
+    if (changed) {
+      previous.copy(clip);
+      lastQuality = quality;
+    }
     for (const [name, { mesh, matrices }] of batches) {
       const boats = name === "Trawler";
+      if (!boats && !changed) continue;
       if (boats)
         mesh.geometry =
           quality < 2 && cam.position.z < 7 ? silhouette : trawler;
@@ -265,6 +281,7 @@ export function waterfrontLife(root) {
       mesh.count = count;
       if (count) mesh.instanceMatrix.needsUpdate = true;
     }
+    return changed ? view : null;
   }
   import("three/addons/loaders/GLTFLoader.js")
     .then(({ GLTFLoader }) => new GLTFLoader().loadAsync(kitURL))
@@ -276,7 +293,12 @@ export function waterfrontLife(root) {
       });
       for (const [name, list] of Object.entries(placements)) {
         const source = scene.getObjectByName(name) as T.Mesh;
-        const mat = name === "Palm" ? base.clone() : base;
+        const mat = name === "Trawler" ? base : lighting.shade(base.clone());
+        if (name !== "Trawler") {
+          // The kit only stores position and colour. Shadow facing needs normals.
+          if (!source.geometry.attributes.normal) source.geometry.computeVertexNormals();
+          for (const point of list) lighting.add(source.geometry, pose(point, 0));
+        }
         if (name === "Palm") mat.side = T.DoubleSide;
         const mesh = new T.InstancedMesh(source.geometry, mat, list.length);
         mesh.name = name;
@@ -296,6 +318,7 @@ export function waterfrontLife(root) {
           matrices: list.map((point, i) => pose(point, i).clone()),
         });
       }
+      lastQuality = -1;
       proxies.visible = false;
     })
     .catch((e) => console.warn("Port props failed to load", e));
@@ -310,9 +333,9 @@ export function waterfrontLife(root) {
   root.add(flock);
   return (t: number, quality: number, cam: T.Camera) => {
     time.value = t;
-    cull(cam, quality, t);
+    const current = cull(cam, quality, t);
     flock.visible = quality > 0;
-    if (!flock.visible) return view;
+    if (!flock.visible) return current;
     for (let i = 0; i < 6; i++) {
       const a = 0.09 * t + i * 0.21,
         x = 23 * Math.cos(a) + i * 2 - 6,
@@ -331,6 +354,6 @@ export function waterfrontLife(root) {
       }
     }
     positions.needsUpdate = true;
-    return view;
+    return current;
   };
 }
