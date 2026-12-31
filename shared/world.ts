@@ -361,6 +361,9 @@ export function move(p: any, u: any, dt: number) {
   }
   p.v -= (p.gravity || 21) * dt;
   const h = p.low ? 1.25 : 1.82;
+  // All overlapping treads share one step allowance, even on a diagonal.
+  // While rising, only clear a tread if the jump itself reaches its top.
+  const stairLimit = p.y + (p.v > 0 ? p.v * dt : 0.23);
   const followStairs = port && p.ground && p.v <= 0 &&
     near.some((b) => b.uphill && overlaps(b, p.x, p.z) &&
       Math.abs(floorTop(b, p.x, p.z) - p.y) < 0.001);
@@ -375,8 +378,9 @@ export function move(p: any, u: any, dt: number) {
       if (!overlaps(b, p.x, p.z) || p.y + h <= b.y - b.h / 2) continue;
       const top = floorTop(b, p.x, p.z);
       if (p.y >= top - 0.0001) continue;
-      if (top - p.y <= 0.23) p.y = top;
-      else {
+      if (b.uphill ? top <= stairLimit : top - p.y <= 0.23) {
+        if (!b.uphill || p.v <= 0) p.y = top;
+      } else {
         p[ax] = old;
         p.y = oldY;
         break;

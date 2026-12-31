@@ -3,6 +3,33 @@ import assert from "node:assert/strict";
 import { alignStairs, dashCooldown, dashTicks, move } from "../shared/world.ts";
 
 const map = "日落";
+
+test("日落港湾 / 从侧边进楼梯只能迈上一级，沿梯脚移动后仍能上楼", () => {
+  const p = { map, x: 21.37, y: 0, z: 7.96, pace: 1, v: 0, ground: true };
+  const forward = { a: 0, f: 1, r: 0, run: true };
+  for (let i = 0; i < 4; i++) move(p, forward, 1 / 30);
+  assert.equal(p.y, 0);
+  assert.ok(p.z >= 7.74);
+  for (let i = 0; i < 3; i++) move(p, { ...forward, a: Math.PI / 2 }, 1 / 30);
+  move(p, forward, 1 / 30);
+  assert.ok(p.ground && p.z < 7.74 && p.y > 0 && p.y <= 0.23);
+});
+
+test("日落港湾 / 同一踏步朝上和朝下起跳不额外叠加台阶高度", () => {
+  for (const hz of [20, 30, 60, 144]) {
+    const p = { map, x: 22.7, y: 0, z: 6.45, v: 0, ground: true, pace: 1 };
+    const u = { a: -Math.PI / 2, f: 1, r: 0, run: true };
+    for (let i = 0; i < 14; i++) move(p, u, 1 / 30);
+    const up = { ...p }, down = { ...p };
+    for (let i = 0; i < Math.floor(0.25 * hz); i++) {
+      move(up, { ...u, jump: i === 0 }, 1 / hz);
+      move(down, { ...u, a: -u.a, jump: i === 0 }, 1 / hz);
+      assert.ok(up.x < p.x && down.x > p.x && up.y > p.y);
+      assert.ok(Math.abs(up.y - down.y) < 1e-6);
+    }
+  }
+});
+
 // Include the outer edges where the parapet, café and hotel rail used to snag.
 const flights = [
   [22.7, 0, 6.45, 12.1, 3.6, 6.45],
