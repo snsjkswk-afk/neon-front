@@ -6,14 +6,23 @@ import {
   returnWait,
 } from "../shared/world.ts";
 
-export function dropBeacon(r, victim) {
-  const { x, z, team } = victim;
+// Ground contact uses the whole player footprint. A point directly below
+// the centre can be on another floor when a player stands near an edge.
+function landingHeight(map, victim) {
+  if (victim.ground) return victim.y;
+  const { x, z } = victim;
   let y = -Infinity;
-  for (const b of nearby(r.map, x, z)) {
+  for (const b of nearby(map, x, z)) {
     if (Math.abs(x - b.x) > b.w / 2 || Math.abs(z - b.z) > b.d / 2) continue;
     const top = floorTop(b, x, z);
     if (top <= victim.y + 0.01) y = Math.max(y, top);
   }
+  return y;
+}
+
+export function dropBeacon(r, victim) {
+  const { x, z, team } = victim;
+  const y = landingHeight(r.map, victim);
   if (!Number.isFinite(y)) return;
   r.beacons.push({ x, y, z, team, until: r.ticks + beaconLifetime });
 }

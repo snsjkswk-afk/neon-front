@@ -7,6 +7,7 @@ import {
   dropBeacon,
 } from "../server/beacons.ts";
 import { beaconHint } from "../client/src/beacons.ts";
+import { move } from "../shared/world.ts";
 
 function match() {
   const ps = [
@@ -83,6 +84,33 @@ test("contested beacon waits for a unique closest team, even with reversed roste
   collectBeacons(r);
   assert.deepEqual(r.scores, [1, 0]);
 });
+test("日落港湾 / 梯边信标留在脚下，同层可拾取，离开边缘后落到摊位上", () => {
+  const { r, a, b } = match();
+  const map = "日落";
+  const room = { ...r, map };
+  Object.assign(b, { map, x: 22.7, y: 0, z: 6.45, pace: 1, v: 0, ground: true });
+  const run = (yaw: number) =>
+    move(b, { a: yaw, f: 1, r: 0, run: true }, 1 / 30);
+  for (let i = 0; i < 17; i++) run(-Math.PI / 2);
+  const { x, y, z } = b;
+  for (let i = 0; i < 4; i++) run(0);
+  assert.ok(b.ground && b.y > 1.6 && b.z < 5.5);
+  dropBeacon(room, b);
+  assert.equal(room.beacons[0].y, b.y);
+  Object.assign(a, { map, x: 17.3, y: 0, z: 5.1 });
+  collectBeacons(room);
+  assert.equal(room.beacons.length, 1);
+  Object.assign(a, { x, y, z });
+  collectBeacons(room);
+  assert.deepEqual(room.scores, [1, 0]);
+  assert.equal(room.beacons.length, 0);
+
+  run(0);
+  assert.ok(!b.ground && b.y > 1.6);
+  dropBeacon(room, b);
+  assert.equal(room.beacons[0].y, 1.08);
+});
+
 test("floors and thin walls block collection", () => {
   const { r, a, b } = match();
   Object.assign(a, { x: 0, z: -9, y: 0 });
