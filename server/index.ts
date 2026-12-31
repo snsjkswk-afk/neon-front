@@ -3,7 +3,7 @@ import express from "express";
 import { createServer } from "node:http";
 import { Server } from "socket.io";
 import { randomUUID, randomInt } from "node:crypto";
-import { begin, step, spawn, fill, empty, sendState, removePlayer } from "./match.ts";
+import { begin, step, spawn, fill, releaseInput, sendState, removePlayer } from "./match.ts";
 import { clamp } from "../shared/world.ts";
 const app = express(),
   http = createServer(app),
@@ -110,9 +110,7 @@ io.on("connection", (s) => {
     else {
       b.off = true;
       // A fast resume can run a tick before the first fresh input arrives.
-      b.u = { ...empty(), a: b.a, b: b.b, slot: b.slot };
-      b.dashQueued = false;
-      b.jumpQueued = false;
+      releaseInput(b);
       const next = humans(a).find((q) => !q.off);
       if (a.host === b.id && next) a.host = next.id;
       a.lobby();
@@ -286,9 +284,6 @@ io.on("connection", (s) => {
   });
   s.on("input", (u) => {
     if (!p || p.sid !== s.id || !u || r.phase !== "play") return;
-    // A normal keyup can arrive in the same tick. Focus loss cancels the tap.
-    if (u.release) p.jumpQueued = false;
-    else if (u.jump && p.ground && !p.dead && r.ticks >= 0) p.jumpQueued = true;
     p.u = {
       a: num(u.a, -10000, 10000),
       b: num(u.b, -1.5, 1.5),
@@ -301,6 +296,9 @@ io.on("connection", (s) => {
       reload: !!u.reload,
       slot: one(u.slot, [0, 1, 2]),
     };
+    // Ordinary keyup preserves a short tap. Focus loss cancels pending actions.
+    if (u.release) releaseInput(p, p.u);
+    else if (u.jump && p.ground && !p.dead && r.ticks >= 0) p.jumpQueued = true;
     p.ping = Math.round(num(u.ping, 0, 5000));
     p.last = Date.now();
   });

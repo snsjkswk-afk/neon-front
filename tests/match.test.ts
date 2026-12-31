@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { begin, fill, spawn, step } from "../server/match.ts";
+import { begin, fill, spawn, step, releaseInput } from "../server/match.ts";
 
 test("substitutes and respawns avoid occupied team spawn points", () => {
   for (const team of [0, 1]) {
@@ -123,15 +123,38 @@ test("a jump released before the tick is consumed once and expires on timeout", 
   const [fresh, stale] = r.ps;
   fresh.last = Date.now();
   stale.last = fresh.last - 500;
+  stale.dashQueued = true;
+  const origin = stale.x;
   fresh.jumpQueued = stale.jumpQueued = true;
   fresh.u.jump = stale.u.jump = false;
   step(r);
   assert.ok(fresh.y > 0);
   assert.equal(fresh.u.jump, false);
   assert.equal(stale.y, 0);
+  assert.equal(stale.dashWait, 0);
+  assert.equal(stale.x, origin);
   assert.ok(r.ps.every((p) => !p.jumpQueued));
   for (let i = 0; i < 30; i++) step(r);
   assert.ok(r.ps.every((p) => p.ground && p.y === 0));
+});
+test("focus loss keeps aim and slot but cancels pending actions and charge", () => {
+  const r = arena(), p = r.ps[0];
+  p.jumpQueued = p.dashQueued = true;
+  p.charge = 9;
+  const view = { a: 0.7, b: -0.2, slot: 1 };
+  releaseInput(p, { ...view, fire: true, jump: true, f: 1 });
+  assert.equal(p.charge, 0);
+  assert.deepEqual(p.u, { ...view, f: 0, r: 0 });
+  step(r);
+  assert.equal(p.dashWait, 0);
+  assert.equal(p.y, 0);
+  assert.equal(p.slot, 1);
+  p.dashQueued = true;
+  step(r);
+  assert.equal(p.dashWait, 120);
+  releaseInput(p);
+  step(r);
+  assert.equal(p.dashWait, 119);
 });
 test("dash travels 4.2 m, respects cooldown and walls", () => {
   const r = arena(),

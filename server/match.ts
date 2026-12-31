@@ -11,6 +11,12 @@ import {
 import { portSpawn, portTargets, escortZ } from "../shared/sunset.ts";
 import { assignBeacons, collectBeacons, dropBeacon } from "./beacons.ts";
 export const empty = () => ({ f: 0, r: 0, a: 0, b: 0, slot: 0 });
+// Drop only pending actions. An active dash keeps its motion and cooldown.
+export function releaseInput(p, view = p) {
+  p.u = { ...empty(), a: view.a, b: view.b, slot: view.slot };
+  p.jumpQueued = p.dashQueued = false;
+  p.charge = 0;
+}
 function spawnPoint(r, p, preferred, opening) {
   const side = p.team ? 1 : -1;
   if (r.mode === "TRAIN" && r.map === "日落" && !p.bot) return { x: -24, z: 0 };
@@ -322,10 +328,7 @@ function player(r, p, shots) {
     if (!--p.dead) spawn(r, p);
     return;
   }
-  if (!p.bot && Date.now() - p.last > 450) {
-    p.u = { ...empty(), a: p.a, b: p.b, slot: p.slot };
-    p.jumpQueued = false;
-  }
+  if (!p.bot && Date.now() - p.last > 450) releaseInput(p);
   const u = p.jumpQueued && !p.u.jump ? { ...p.u, jump: true } : p.u;
   p.jumpQueued = false;
   p.a = u.a;
