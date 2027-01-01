@@ -1,12 +1,9 @@
 import * as T from "three";
-import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
-import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
-import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
-import { SSAOPass } from "three/addons/postprocessing/SSAOPass.js";
-import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { sceneEffects } from "./sceneEffects";
 import { pilot, device, distant } from "./models";
 import { harbor } from "./harbor";
 import { beaconDisplay } from "./beacons";
+import { batchPlayers, tracers } from "./combatDraw";
 import { WeaponMotion } from "./gunfeel";
 import {
   layout,
@@ -43,8 +40,7 @@ export function adapt(fps) {
 renderer.toneMapping = T.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.17;
 renderer.shadowMap.type = T.PCFShadowMap;
-const projected = new T.Vector3(),
-  zero = new T.Matrix4().makeScale(0, 0, 0);
+const projected = new T.Vector3();
 const scene = new T.Scene(),
   cam = new T.PerspectiveCamera(70, 1, 0.045, 300);
 cam.rotation.order = "YXZ";
@@ -53,7 +49,7 @@ const displayBeacons = beaconDisplay(scene);
 const key = new T.DirectionalLight(0xcceaff, 1.45);
 key.position.set(-3, 12, 6);
 scene.add(key);
-let composer,
+let effects: ReturnType<typeof sceneEffects> | undefined,
   quality = 1;
 export function resize(q = quality) {
   quality = q;
@@ -66,29 +62,8 @@ export function resize(q = quality) {
   lens.updateProjectionMatrix();
   cam.updateProjectionMatrix();
   renderer.shadowMap.enabled = q >= 2;
-  if (q >= 2 && !composer) {
-    composer = new EffectComposer(renderer);
-    const ao = new SSAOPass(scene, cam, innerWidth, innerHeight, 12);
-    ao.kernelRadius = 0.45;
-    ao.minDistance = 0.002;
-    ao.maxDistance = 0.2;
-    composer.addPass(new RenderPass(scene, cam));
-    composer.addPass(ao);
-    composer.addPass(
-      new UnrealBloomPass(
-        new T.Vector2(innerWidth, innerHeight),
-        0.42,
-        0.36,
-        0.84,
-      ),
-    );
-    composer.addPass(new OutputPass());
-  }
-  if (composer) {
-    composer.passes[1].enabled = q === 3;
-    composer.setPixelRatio(renderer.getPixelRatio());
-    composer.setSize(innerWidth, innerHeight);
-  }
+  if (q >= 2) effects ??= sceneEffects(renderer, cam);
+  effects?.resize(q >= 2);
 }
 window.addEventListener("resize", () => resize());
 const heroes = [0, 1, 2].map((i) => pilot(0, i, true));
@@ -195,17 +170,13 @@ function actor(p, team) {
     key,
   };
 }
-const beamPool = Array.from({ length: 50 }, () => {
-  const beam = new T.Mesh(
-    new T.BoxGeometry(0.022, 0.022, 1),
-    new T.MeshBasicMaterial({ transparent: true }),
-  );
-  scene.add(beam);
-  beam.visible = false;
-  return beam;
-});
-let ptr = 0,
-  part = 0;
+// Batching pays off when the shadow pass also draws the characters.
+if (renderer.extensions.has("WEBGL_multi_draw")) {
+  batchPlayers(scene, cam, actors, () => quality >= 2);
+}
+const beams = tracers(scene);
+const endpoint = new T.Vector3();
+let part = 0;
 const sparks = new T.InstancedMesh(
   new T.BoxGeometry(0.065, 0.065, 0.065),
   new T.MeshBasicMaterial(),
@@ -218,8 +189,9 @@ const particles = Array.from({ length: 300 }, () => ({
   v: new T.Vector3(),
   ttl: 0,
   shard: false,
+  color: new T.Color(),
 }));
-const sparkColor = new T.Color();
+sparks.instanceMatrix.setUsage(T.DynamicDrawUsage);
 const axis = new T.Vector3(0, 0, 1);
 const heading = new T.Vector3();
 const shock = Array.from({ length: 10 }, () => {
@@ -275,12 +247,8 @@ export function burst(x, y, z, c, count = 10, streak = 0) {
       v.setLength(4 + Math.random() * 5 + tier * 0.45);
       particles[j].ttl = 0.32 + Math.random() * 0.27;
     } else particles[j].ttl = count > 15 ? 0.65 : 0.22;
-    sparks.setColorAt(
-      j,
-      sparkColor.set(shard ? (i % 4 ? accent : 0xffffff) : c),
-    );
+    particles[j].color.set(shard ? (i % 4 ? accent : 0xffffff) : c);
   }
-  sparks.instanceColor.needsUpdate = true;
 }
 export function flash(p, id, rays, self) {
   if (!self) p.flash = [0.09, 0.058, 0.15, 0.14, 0.08, 0.045][id];
@@ -296,17 +264,10 @@ export function flash(p, id, rays, self) {
     cam.localToWorld(start);
   }
   for (let [x, y, z] of rays) {
-    let m = beamPool[ptr++ % beamPool.length],
-      a = start,
-      b = new T.Vector3(x, y, z);
-    m.visible = true;
-    m.position.lerpVectors(a, b, 0.5);
-    m.lookAt(b);
     // A fixed world-space width would cover the target at 28° scoped FOV.
     const width = self ? (id === 3 ? 0.46 : 0.72) * (1 - 0.68 * aim) : 1;
-    m.scale.set(width, width, a.distanceTo(b));
-    m.material.color.set(gear[id][2]);
-    m.material.opacity = self ? (id === 3 ? 0.54 : 0.82) : 0.9;
+    beams.launch(start, endpoint.set(x, y, z), width, gear[id][2],
+      self ? (id === 3 ? 0.54 : 0.82) : 0.9);
     const material = layout(p.map).find(
       (b) =>
         Math.abs(x - b.x) <= b.w / 2 + 0.01 &&
@@ -595,14 +556,14 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
       m.material.opacity -= dt * 2.8;
       if (m.material.opacity <= 0) m.visible = false;
     }
-  for (let m of beamPool)
-    if (m.visible && (m.material.opacity -= dt * 6) < 0) m.visible = false;
+  beams.update(dt);
   let n = 0;
-  for (let [i, { o, v, ttl }] of particles.entries()) {
-    if (ttl <= 0) continue;
+  for (const particle of particles) {
+    const { o, v, ttl } = particle;
+    if (ttl <= 0 || (particle.ttl -= dt) <= 0) continue;
     v.y -= dt * 7;
     o.position.addScaledVector(v, dt);
-    if (particles[i].shard) {
+    if (particle.shard) {
       o.quaternion.setFromUnitVectors(axis, heading.copy(v).normalize());
       o.scale
         .set(0.62, 0.62, 3 + ttl * 12)
@@ -613,19 +574,21 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
       o.scale.setScalar(Math.min(1, ttl * 5));
     }
     o.updateMatrix();
-    sparks.setMatrixAt(i, o.matrix);
-    particles[i].ttl -= dt;
-    if (particles[i].ttl <= 0) sparks.setMatrixAt(i, zero);
-    n++;
+    sparks.setMatrixAt(n, o.matrix);
+    sparks.setColorAt(n++, particle.color);
   }
-  sparks.visible = !!n;
-  sparks.instanceMatrix.needsUpdate = !!n;
+  sparks.count = n;
+  sparks.visible = n > 0;
+  if (n) {
+    sparks.instanceMatrix.needsUpdate = true;
+    sparks.instanceColor!.needsUpdate = true;
+  }
   cam.updateProjectionMatrix();
   stage(cam, t, home, !home && r?.map === "深夜", fr, r?.mode, r?.map, quality, me?.team);
   displayBeacons(home ? null : fr?.beacons, me?.team, fr?.t, t);
   contact.visible = contact.count > 0;
   contact.instanceMatrix.needsUpdate = contact.visible;
-  if (quality >= 2) composer.render();
+  if (quality >= 2) effects!.draw(scene, quality === 3, !home && r?.map === "日落");
   else renderer.render(scene, cam);
   if (!home && !me.dead) {
     renderer.autoClear = false;

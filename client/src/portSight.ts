@@ -41,8 +41,6 @@ const blockers = sunset
     const half = { x: b.w / 2, y: b.h / 2, z: b.d / 2 };
     return {
       a,
-      u,
-      v,
       plane: b[a],
       left: b[u] - half[u],
       right: b[u] + half[u],
@@ -50,6 +48,12 @@ const blockers = sunset
       top: b[v] + half[v],
     } as const;
   });
+
+// Resolve the wall axes once. The hot loop now receives scalar coordinates
+// rather than looking up different property names for every wall and object.
+const acrossX = blockers.filter((b) => b.a === "x");
+const acrossY = blockers.filter((b) => b.a === "y");
+const acrossZ = blockers.filter((b) => b.a === "z");
 
 // The street slabs meet edge to edge at y=0, but their centres are at
 // different heights. Use their shared top surface for the cellar test.
@@ -96,26 +100,78 @@ function covered(
   );
 }
 
+function behindPlane(
+  planes: typeof blockers,
+  eye: number,
+  lo: number,
+  hi: number,
+  u: number,
+  u0: number,
+  u1: number,
+  v: number,
+  v0: number,
+  v1: number,
+) {
+  for (const wall of planes) {
+    const offset = wall.plane - eye;
+    if (
+      Math.abs(offset) < 0.001 ||
+      (offset > 0 ? lo <= wall.plane : hi >= wall.plane)
+    )
+      continue;
+    const near = offset / ((offset > 0 ? lo : hi) - eye);
+    const far = offset / ((offset > 0 ? hi : lo) - eye);
+    if (
+      covered(u, u0, u1, near, far, wall.left, wall.right) &&
+      covered(v, v0, v1, near, far, wall.bottom, wall.top)
+    )
+      return true;
+  }
+  return false;
+}
+
 export function obscured(eye: Point, { min, max }: Bounds) {
   if (
     ((eye.y > 0.01 && max.y < -0.01) || (eye.y < -0.01 && min.y > 0.01)) &&
     behindStreet(eye, min, max)
   )
     return true;
-  for (const { a, u, v, plane, left, right, bottom, top } of blockers) {
-    const offset = plane - eye[a];
-    if (
-      Math.abs(offset) < 0.001 ||
-      (offset > 0 ? min[a] <= plane : max[a] >= plane)
+  return (
+    behindPlane(
+      acrossY,
+      eye.y,
+      min.y,
+      max.y,
+      eye.x,
+      min.x,
+      max.x,
+      eye.z,
+      min.z,
+      max.z,
+    ) ||
+    behindPlane(
+      acrossX,
+      eye.x,
+      min.x,
+      max.x,
+      eye.z,
+      min.z,
+      max.z,
+      eye.y,
+      min.y,
+      max.y,
+    ) ||
+    behindPlane(
+      acrossZ,
+      eye.z,
+      min.z,
+      max.z,
+      eye.x,
+      min.x,
+      max.x,
+      eye.y,
+      min.y,
+      max.y,
     )
-      continue;
-    const near = offset / ((offset > 0 ? min[a] : max[a]) - eye[a]);
-    const far = offset / ((offset > 0 ? max[a] : min[a]) - eye[a]);
-    if (
-      covered(eye[u], min[u], max[u], near, far, left, right) &&
-      covered(eye[v], min[v], max[v], near, far, bottom, top)
-    )
-      return true;
-  }
-  return false;
+  );
 }

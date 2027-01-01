@@ -104,7 +104,10 @@ export function harbor(scene, renderer) {
    vec3 cloud=mix(rim,shade,smoothstep(.50,.625,density));
    sky=mix(sky,cloud+glow*vec3(.29,.14,.04),cover*.91);
    sky+=vec3(.42,.19,.045)*exp(-abs(s-.08)*13.);
-   sky=mix(sky,vec3(1.,.98,.81),1.-smoothstep(.081,.085,s));
+   // Keep the disc brighter than its halo after filmic tone mapping.
+   vec3 disc=linearOutput?vec3(2.1,1.83,1.24):vec3(1.,.98,.81);
+   if(linearOutput)sky=min(sky,vec3(1.36,1.05,.9));
+   sky=mix(sky,disc,1.-smoothstep(.081,.085,s));
    // Distant islands stay fixed as the wind moves the cloud layers.
    vec2 coast=d.xz*vec2(.58,.37);
    float gap=1.-smoothstep(.05,.31,abs(d.x-.32));
