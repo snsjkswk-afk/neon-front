@@ -66,7 +66,7 @@ function cloudField() {
   tex.needsUpdate = true;
   return tex;
 }
-export function harbor(scene, renderer) {
+export function harbor(scene, renderer, compile, qualityLevel) {
   let seed = 68;
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const sky = new T.Mesh(
@@ -248,17 +248,16 @@ export function harbor(scene, renderer) {
     // Keep the partial map outside the scene, even during a live lobby preview.
     const map = new T.Group();
     const vehicle = group(map);
-    const detail = yield* buildPort(map, sign, renderer);
+    compile(sky);
+    const detail = yield* buildPort(map, sign, renderer, compile, qualityLevel());
     return { map, vehicle, detail };
   });
-  function* preparePort(camera, quality, compile) {
+  function* preparePort(camera, quality) {
     while (!portBuild.advance()) yield;
     const { map, detail } = portBuild.get();
     detail.update(camera, quality, 0, true);
     yield;
-    scene.fog ??= new T.FogExp2();
     compile(map);
-    compile(sky);
     yield;
     const textures = new Set<T.Texture>();
     map.traverse((m) => {

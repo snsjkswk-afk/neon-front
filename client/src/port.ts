@@ -1,5 +1,6 @@
 import * as T from "three";
 import { box, group, bake } from "./models";
+import { mergeParts } from "./geometryBatch";
 import { sunset } from "../../shared/sunset.ts";
 
 import {
@@ -188,35 +189,36 @@ function staticDaylight(source: T.BufferGeometry) {
   geo.boundingSphere = source.boundingSphere;
   return geo;
 }
-function* flatten(o, lighting, daylight, masonry, local = false) {
-  o.updateMatrixWorld(true);
-  const inv = o.matrixWorld.clone().invert();
-  const parts = [];
-  o.traverse((m) => {
-    if (m.isMesh && m.parent !== o) parts.push(m);
+function* flatten(source, o, lighting, daylight, masonry, compile, local = false) {
+  // Both groups are in district space. Keep the modelling tree detached.
+  // Moving each prop twice through Object3D.add would search and splice
+  // arrays of thousands of siblings. Only signs and lights need live nodes.
+  source.updateMatrixWorld(true);
+  const parts = source.children.filter((m) => m.isMesh);
+  source.traverse((m) => {
+    if (m.isMesh && m.parent !== source) parts.push(m);
   });
-  const mat = new T.Matrix4();
   let work = 0;
-  for (const m of parts) {
-    if (++work % 256 === 0) yield;
-    mat.multiplyMatrices(inv, m.matrixWorld);
-    mat.decompose(m.position, m.quaternion, m.scale);
-    o.add(m);
-  }
-  // Nested modelling groups are empty after moving the meshes into map space.
-  for (const child of [...o.children]) if (child.isGroup) o.remove(child);
   // Batch by street so a view down one lane doesn't draw every shutter,
   // window, boat and chimney on the other side of the district.
   const signs = [];
+  const programs = new Set();
   const sectors = new Map();
-  for (const mesh of [...o.children]) {
+  for (const mesh of parts) {
     if (++work % 256 === 0) yield;
-    if (
-      !mesh.isMesh ||
-      (mesh.material.isMeshBasicMaterial && !mesh.material.map)
-    )
+    if (mesh.parent !== source)
+      mesh.matrixWorld.decompose(mesh.position, mesh.quaternion, mesh.scale);
+    if (mesh.material.isMeshBasicMaterial && !mesh.material.map) {
+      o.add(mesh);
       continue;
+    }
     if (mesh.material.map) {
+      const key = mesh.material.side + ":" + mesh.material.alphaTest;
+      if (!programs.has(key)) {
+        programs.add(key);
+        compile(mesh);
+      }
+      o.add(mesh);
       mesh.updateMatrix();
       mesh.geometry.computeBoundingBox();
       const bounds = mesh.geometry.boundingBox
@@ -232,14 +234,16 @@ function* flatten(o, lighting, daylight, masonry, local = false) {
       mesh.position.y < -0.02 && Math.abs(x) <= 42 && z <= 32
         ? "basement"
         : Math.floor(x / 18) + ":" + Math.floor(z / 18);
-    if (!sectors.has(key)) sectors.set(key, group(o));
-    sectors.get(key).add(mesh);
+    if (!sectors.has(key)) sectors.set(key, []);
+    sectors.get(key).push(mesh);
   }
+  bake(o);
   const visible = [];
   for (const sector of sectors.values()) {
     yield;
-    bake(sector);
-    const mesh = sector.children[0];
+    const mesh = new T.Mesh(mergeParts(sector), masonry);
+    mesh.receiveShadow = true;
+    o.add(mesh);
     // Bake contact darkening into the merged vertex colours, including at
     // street and cellar level. No screen-space pass is needed on low quality.
     const { position, color, normal, uv } = mesh.geometry.attributes;
@@ -258,7 +262,6 @@ function* flatten(o, lighting, daylight, masonry, local = false) {
         color.getZ(i) * (0.15 + 0.85 * k),
       );
     }
-    mesh.castShadow = false;
     const { geometry } = mesh;
     // Cast the full silhouette even when the player faces away from it.
     if (!local) {
@@ -271,7 +274,6 @@ function* flatten(o, lighting, daylight, masonry, local = false) {
     const baked = staticDaylight(geometry);
     visible.push({ mesh, geometry, baked, faces: streetFaces(geometry, baked) });
   }
-  bake(o);
   return (camera, quality, view: T.Frustum) => {
     o.visible = !local || quality > 0;
     if (!o.visible) return;
@@ -292,11 +294,10 @@ function* flatten(o, lighting, daylight, masonry, local = false) {
     }
   };
 }
-function* floorTex() {
+function* paintFloor(texture: T.CanvasTexture) {
   let seed = 37;
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   // Ground plan with baked directional shade, mortar joints and paving inlays.
-  const texture = canvas(2688, 2048, () => {});
   const c = texture.image.getContext("2d");
   function* paint() {
     c.scale(32, 32);
@@ -416,7 +417,6 @@ function* floorTex() {
     }
   }
   yield* paint();
-  return texture;
 }
 
 function clock(o) {
@@ -740,23 +740,39 @@ function waterfront(o, detail) {
   }
 }
 
-export function* buildPort(root, sign, renderer) {
+export function* buildPort(root, sign, renderer, compile, quality) {
   const lighting = portLight(renderer);
   const map = plaster();
   const daylight = lighting.shade(new T.MeshBasicMaterial({ vertexColors: true, map }));
   const masonry = lighting.shade(new T.MeshStandardMaterial({
     map, vertexColors: true, roughness: 0.85, flatShading: true,
   }));
-  const o = group(root),
-    detail = group(root),
+  const o = new T.Group(),
+    detail = new T.Group(),
+    blocksRoot = group(root),
+    detailRoot = group(root),
     ground = group(root);
-  const animate = waterfrontLife(root, lighting);
+  const animate = waterfrontLife(root, lighting, compile);
   yield;
-  const paving = yield* floorTex();
-  yield;
+  const paving = canvas(2688, 2048, () => {});
   const street = lighting.shade(new T.MeshStandardMaterial({ map: paving, roughness: 1 }));
   const litStreet = lighting.shade(new T.MeshBasicMaterial({ map: paving }));
   litStreet.color.setRGB(1.16, 0.98, 0.84);
+  // The shader variants depend on the presence of a texture, not its pixels.
+  // Start linking before painting the atlas or merging the street meshes.
+  const surfaces = new T.Mesh(new T.PlaneGeometry(), quality >= 2
+    ? [masonry, street]
+    : [daylight, litStreet]);
+  compile(surfaces);
+  compile(root);
+  renderer.getContext().flush();
+  yield;
+  yield* paintFloor(paving);
+  yield;
+  // Upload while buildings are still being generated. Deferring this large
+  // canvas to the first street draw stalls the next program query.
+  renderer.initTexture(paving);
+  yield;
   for (const b of sunset) {
     yield;
     const { k, x, y, z, w, h, d } = b;
@@ -1188,8 +1204,8 @@ export function* buildPort(root, sign, renderer) {
     tube(o, clay, x, h + 1.2, z, 13, 2.49, 14, 0.23, 4).rotation.y = pi / 4;
     cypress(o, x + 5, h * 0.14, z, 8.8);
   }
-  const blocks = yield* flatten(o, lighting, daylight, masonry);
-  const lod = yield* flatten(detail, lighting, daylight, masonry, true);
+  const blocks = yield* flatten(o, blocksRoot, lighting, daylight, masonry, compile);
+  const lod = yield* flatten(detail, detailRoot, lighting, daylight, masonry, compile, true);
   function update(cam, quality, t, prepare = false) {
     if (prepare) lighting.prepare();
     else lighting.update();

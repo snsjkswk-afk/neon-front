@@ -1,6 +1,6 @@
 import * as T from "three";
 import { sceneEffects } from "./sceneEffects";
-import { uploadsReady } from "./preparation";
+import { staged, uploadsReady } from "./preparation";
 import { pilot, device, distant } from "./models";
 import { harbor } from "./harbor";
 import { beaconDisplay } from "./beacons";
@@ -45,7 +45,7 @@ const projected = new T.Vector3();
 const scene = new T.Scene(),
   cam = new T.PerspectiveCamera(70, 1, 0.045, 300);
 cam.rotation.order = "YXZ";
-const stage = harbor(scene, renderer);
+const stage = harbor(scene, renderer, compileWorld, () => quality);
 const displayBeacons = beaconDisplay(scene);
 const key = new T.DirectionalLight(0xcceaff, 1.45);
 key.position.set(-3, 12, 6);
@@ -160,50 +160,61 @@ function playerModel(team: number, skin: number) {
   if (!cache.has(key)) cache.set(key, pilot(team, skin));
   return cache.get(key);
 }
+function compileWorld(root: T.Object3D) {
+  const submit = () => renderer.compile(root, cam, scene);
+  if (quality >= 2) effects!.prepare(submit);
+  else submit();
+}
+// Queue the shader links before building thousands of street props. On a
+// cold join the driver can now link in parallel with the CPU work, instead
+// of waiting for each new material the first time it is drawn.
+const battlePrograms = staged(function* () {
+  scene.fog ??= new T.FogExp2();
+  compileWorld(sparks);
+  compileWorld(contact);
+  compileWorld(shock[0]);
+  compileWorld(silhouettes[0]);
+  yield;
+  compileWorld(beams.mesh);
+  renderer.compile(muzzle, lens, overlay);
+  renderer.initTexture(muzzle.material.map!);
+  yield;
+  const pilot = playerModel(0, 0).rig;
+  compileWorld(pilot);
+  prepareBatch?.(pilot, compileWorld);
+  yield;
+  if (quality >= 2) effects!.preparePasses(quality === 3);
+  renderer.getContext().flush();
+});
 export function* prepareGame(kit: number) {
-  function compile(root: T.Object3D) {
-    const submit = () => renderer.compile(root, cam, scene);
-    if (quality >= 2) effects!.prepare(submit);
-    else submit();
-  }
   // Upload the loadout textures once. Other primary weapons remain lazy.
   const textures = new Set<T.Texture>();
   for (const id of [kit, 4, 5]) {
     const model = weapon(id);
     yield;
     renderer.compile(model, lens, overlay);
+    if (id === kit) while (!battlePrograms.advance()) yield;
     model.traverse((part) => {
       const map = (part as T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>).material?.map;
       if (map) textures.add(map);
     });
     yield;
   }
-  if (quality >= 2) {
-    effects!.preparePasses(quality === 3);
-    yield;
-  }
-  const shadow = yield* stage.preparePort(cam, quality, compile);
+  const shadow = yield* stage.preparePort(cam, quality);
   for (const map of textures) {
     renderer.initTexture(map);
     yield;
   }
-  renderer.compile(muzzle, lens, overlay);
-  compile(beams.mesh);
-  compile(shock[0]);
-  compile(sparks);
-  compile(contact);
-  compile(playerModel(0, 0).rig);
-  yield;
   for (const team of [0, 1]) {
     for (let skin = 0; skin < 3; skin++) {
       const model = playerModel(team, skin);
-      prepareBatch?.(model.rig, compile);
+      prepareBatch?.(model.rig, compileWorld);
       yield;
     }
   }
   for (let i = 0; i < gear.length; i++) {
     const model = equipment(i);
-    prepareBatch?.(model, compile);
+    prepareBatch?.(model, compileWorld);
     yield;
   }
   yield uploadsReady(renderer.getContext() as WebGL2RenderingContext);
@@ -229,9 +240,10 @@ function actor(p, team) {
     key,
   };
 }
-// Batching pays off when the shadow pass also draws the characters.
+// Shared models can also submit a full 16-player firefight in two material
+// batches on medium. Keep the regular meshes on the low preset.
 const prepareBatch = renderer.extensions.has("WEBGL_multi_draw")
-  ? batchPlayers(scene, cam, actors, () => quality >= 2)
+  ? batchPlayers(scene, cam, actors, () => quality >= 1)
   : undefined;
 const beams = tracers(scene);
 const endpoint = new T.Vector3();
@@ -402,6 +414,10 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
     cam.rotation.set(-0.014, 0, 0, "YXZ");
     cam.fov = 35;
   } else {
+    if (!held) {
+      renderer.compile(weapon([me.kit, 4, 5][me.slot]), lens, overlay);
+      battlePrograms.get();
+    }
     for (let p of ps.values()) {
       if (p === me || p.hp == null) continue;
       if (!actors.has(p.id))

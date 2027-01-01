@@ -57,7 +57,7 @@ function sea(root) {
   return time;
 }
 
-export function waterfrontLife(root, lighting) {
+export function waterfrontLife(root, lighting, compile) {
   const time = sea(root);
   const placements: Record<string, Placement[]> = {
     Lamp: [
@@ -283,23 +283,28 @@ export function waterfrontLife(root, lighting) {
     }
     return changed ? view : null;
   }
+  // Link the three prop variants while the kit is in flight. Using the
+  // same material objects also avoids one material per prop category.
+  const hull = new T.MeshStandardMaterial({
+    flatShading: true,
+    vertexColors: true,
+    roughness: 0.89,
+  });
+  const solid = lighting.shade(hull.clone());
+  const leaves = lighting.shade(hull.clone());
+  leaves.side = T.DoubleSide;
+  compile(new T.InstancedMesh(new T.BufferGeometry(), [hull, solid, leaves], 0));
   import("three/addons/loaders/GLTFLoader.js")
     .then(({ GLTFLoader }) => new GLTFLoader().loadAsync(kitURL))
     .then(({ scene }) => {
-      const base = new T.MeshStandardMaterial({
-        flatShading: true,
-        vertexColors: true,
-        roughness: 0.89,
-      });
       for (const [name, list] of Object.entries(placements)) {
         const source = scene.getObjectByName(name) as T.Mesh;
-        const mat = name === "Trawler" ? base : lighting.shade(base.clone());
+        const mat = name === "Trawler" ? hull : name === "Palm" ? leaves : solid;
         if (name !== "Trawler") {
           // The kit only stores position and colour. Shadow facing needs normals.
           if (!source.geometry.attributes.normal) source.geometry.computeVertexNormals();
           for (const point of list) lighting.add(source.geometry, pose(point, 0));
         }
-        if (name === "Palm") mat.side = T.DoubleSide;
         const mesh = new T.InstancedMesh(source.geometry, mat, list.length);
         mesh.name = name;
         mesh.receiveShadow = true;
