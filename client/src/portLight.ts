@@ -86,5 +86,16 @@ export function portLight(renderer: T.WebGLRenderer) {
     };
     return material;
   }
-  return { add, shade, update };
+  // Compile for the atlas itself. The default framebuffer uses a different
+  // colour space and tone-mapping variant, even for a depth-only pass.
+  function prepare() {
+    const prior = renderer.getRenderTarget();
+    try {
+      renderer.setRenderTarget(target);
+      renderer.compile(scene, sun);
+    } finally {
+      renderer.setRenderTarget(prior);
+    }
+  }
+  return { add, shade, update, prepare };
 }

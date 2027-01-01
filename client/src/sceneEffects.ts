@@ -179,5 +179,27 @@ export function sceneEffects(
     quad.material = detailed ? ultra : high;
     quad.render(renderer);
   }
-  return { resize, draw };
+  // Match the linear HDR target used by draw() when compiling scene materials.
+  // Never leave an offscreen framebuffer bound across an idle callback.
+  function prepare(compile: () => void) {
+    const prior = renderer.getRenderTarget();
+    try {
+      renderer.setRenderTarget(frame);
+      compile();
+    } finally {
+      renderer.setRenderTarget(prior);
+    }
+  }
+  function preparePasses(detailed: boolean) {
+    // Each pass uses the same position/UV layout as FullScreenQuad.
+    const mesh = new T.Mesh(new T.PlaneGeometry(), threshold);
+    prepare(() => {
+      renderer.compile(mesh, camera);
+      mesh.material = diffuse;
+      renderer.compile(mesh, camera);
+    });
+    mesh.material = detailed ? ultra : high;
+    renderer.compile(mesh, camera);
+  }
+  return { resize, draw, prepare, preparePasses };
 }

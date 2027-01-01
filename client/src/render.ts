@@ -1,5 +1,6 @@
 import * as T from "three";
 import { sceneEffects } from "./sceneEffects";
+import { uploadsReady } from "./preparation";
 import { pilot, device, distant } from "./models";
 import { harbor } from "./harbor";
 import { beaconDisplay } from "./beacons";
@@ -66,7 +67,7 @@ export function resize(q = quality) {
   effects?.resize(q >= 2);
 }
 window.addEventListener("resize", () => resize());
-const heroes = [0, 1, 2].map((i) => pilot(0, i, true));
+const heroes: (ReturnType<typeof pilot> & { selected?: number })[] = [];
 let lobbyRig: T.Object3D | undefined;
 // Keep the same projected size inside the player's collision radius.
 const viewModel = new T.Group();
@@ -82,12 +83,14 @@ overlay.add(
   fillLight,
   new T.HemisphereLight(0xf2faff, 0x96a0c4, 1.66),
 );
-const hand = gear.map((_, i) => {
+const hand: T.Group[] = [];
+function weapon(i: number) {
+  if (hand[i]) return hand[i];
   const g = device(i, true);
   g.visible = false;
   g.scale.setScalar(0.82);
-  return g;
-});
+  return (hand[i] = g);
+}
 const recoil = new WeaponMotion();
 export function kick(id: number) {
   recoil.fire(id);
@@ -148,11 +151,67 @@ const shadowMatrix = new T.Matrix4();
 const silhouettes = [distant(0), distant(1)],
   actors = new Map(),
   cache = new Map(),
-  devices = gear.map((_, i) => device(i));
+  devices: T.Group[] = [];
+function equipment(id: number) {
+  return (devices[id] ??= device(id));
+}
+function playerModel(team: number, skin: number) {
+  const key = team * 3 + skin;
+  if (!cache.has(key)) cache.set(key, pilot(team, skin));
+  return cache.get(key);
+}
+export function* prepareGame(kit: number) {
+  function compile(root: T.Object3D) {
+    const submit = () => renderer.compile(root, cam, scene);
+    if (quality >= 2) effects!.prepare(submit);
+    else submit();
+  }
+  // Upload the loadout textures once. Other primary weapons remain lazy.
+  const textures = new Set<T.Texture>();
+  for (const id of [kit, 4, 5]) {
+    const model = weapon(id);
+    yield;
+    renderer.compile(model, lens, overlay);
+    model.traverse((part) => {
+      const map = (part as T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>).material?.map;
+      if (map) textures.add(map);
+    });
+    yield;
+  }
+  if (quality >= 2) {
+    effects!.preparePasses(quality === 3);
+    yield;
+  }
+  const shadow = yield* stage.preparePort(cam, quality, compile);
+  for (const map of textures) {
+    renderer.initTexture(map);
+    yield;
+  }
+  renderer.compile(muzzle, lens, overlay);
+  compile(beams.mesh);
+  compile(shock[0]);
+  compile(sparks);
+  compile(contact);
+  compile(playerModel(0, 0).rig);
+  yield;
+  for (const team of [0, 1]) {
+    for (let skin = 0; skin < 3; skin++) {
+      const model = playerModel(team, skin);
+      prepareBatch?.(model.rig, compile);
+      yield;
+    }
+  }
+  for (let i = 0; i < gear.length; i++) {
+    const model = equipment(i);
+    prepareBatch?.(model, compile);
+    yield;
+  }
+  yield uploadsReady(renderer.getContext() as WebGL2RenderingContext);
+  shadow();
+}
 function actor(p, team) {
   const key = team * 3 + p.skin;
-  if (!cache.has(key)) cache.set(key, pilot(team, p.skin));
-  const base = cache.get(key);
+  const base = playerModel(team, p.skin);
   const rig = base.rig.clone(),
     [body, ...other] = rig.children;
   scene.add(rig);
@@ -171,9 +230,9 @@ function actor(p, team) {
   };
 }
 // Batching pays off when the shadow pass also draws the characters.
-if (renderer.extensions.has("WEBGL_multi_draw")) {
-  batchPlayers(scene, cam, actors, () => quality >= 2);
-}
+const prepareBatch = renderer.extensions.has("WEBGL_multi_draw")
+  ? batchPlayers(scene, cam, actors, () => quality >= 2)
+  : undefined;
 const beams = tracers(scene);
 const endpoint = new T.Vector3();
 let part = 0;
@@ -183,6 +242,7 @@ const sparks = new T.InstancedMesh(
   300,
 );
 sparks.frustumCulled = false;
+sparks.setColorAt(0, whiteHot);
 scene.add(sparks);
 const particles = Array.from({ length: 300 }, () => ({
   o: new T.Object3D(),
@@ -254,7 +314,7 @@ export function flash(p, id, rays, self) {
   if (!self) p.flash = [0.09, 0.058, 0.15, 0.14, 0.08, 0.045][id];
   const start = new T.Vector3(p.x, eye(p) - 0.3, p.z);
   if (self && rays.length) {
-    if (viewModel.children[0] === hand[id] && hand[id].visible) {
+    if (hand[id]?.visible && viewModel.children[0] === hand[id]) {
       hand[id].localToWorld(start.set(0, 0, hand[id].userData.muzzleZ));
       // Match the weapon overlay to the world camera, including zoom.
       const ratio = lens.projectionMatrix.elements[5] / cam.projectionMatrix.elements[5];
@@ -311,7 +371,9 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
     }
   // Three still updates world matrices of hidden children. Keep unused
   // models cached off-scene, attaching them only on selection changes.
-  const selectedRig = home ? heroes[opts.skin].rig : undefined;
+  const selectedRig = home
+    ? (heroes[opts.skin] ??= pilot(0, opts.skin, true)).rig
+    : undefined;
   if (selectedRig !== lobbyRig) {
     lobbyRig?.removeFromParent();
     if (selectedRig) scene.add(selectedRig);
@@ -324,7 +386,7 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
     const h = heroes[opts.skin];
     if (h.selected !== opts.kit) {
       h.mount.clear();
-      h.mount.add(devices[opts.kit].clone());
+      h.mount.add(equipment(opts.kit).clone());
       h.selected = opts.kit;
     }
     h.rig.position.set(cam.aspect * 0.36, 9.025, 0);
@@ -434,14 +496,14 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
       const id = [p.kit, 4, 5][p.slot];
       if (a.id !== id) {
         a.mount.clear();
-        a.mount.add(devices[id].clone());
+        a.mount.add(equipment(id).clone());
         a.id = id;
       }
       a.mount.rotation.x = p.b + (p.flash || 0) + (p.reload ? 0.65 : 0);
       p.flash = Math.max(0, (p.flash || 0) - dt);
     }
     const id = [me.kit, 4, 5][me.slot],
-      m = hand[id];
+      m = weapon(id);
     if (held !== m) {
       viewModel.clear();
       viewModel.add(m);
@@ -584,7 +646,7 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
     sparks.instanceColor!.needsUpdate = true;
   }
   cam.updateProjectionMatrix();
-  stage(cam, t, home, !home && r?.map === "深夜", fr, r?.mode, r?.map, quality, me?.team);
+  stage.update(cam, t, home, !home && r?.map === "深夜", fr, r?.mode, r?.map, quality, me?.team);
   displayBeacons(home ? null : fr?.beacons, me?.team, fr?.t, t);
   contact.visible = contact.count > 0;
   contact.instanceMatrix.needsUpdate = contact.visible;

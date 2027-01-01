@@ -3,6 +3,7 @@ import * as T from "three";
 import { Reflector } from "three/addons/objects/Reflector.js";
 import { pads, padsFor, layout, zones, zonesFor, hotspot } from "../../shared/world.ts";
 import { buildPort } from "./port";
+import { staged } from "./preparation";
 import { box, group, bake } from "./models";
 import { landmark, dockLights } from "./landmarks";
 import { structure, scenery, deck } from "./structures";
@@ -243,13 +244,44 @@ export function harbor(scene, renderer) {
   }
   bake(town);
   const districts = new Map();
+  const portBuild = staged(function* () {
+    // Keep the partial map outside the scene, even during a live lobby preview.
+    const map = new T.Group();
+    const vehicle = group(map);
+    const detail = yield* buildPort(map, sign, renderer);
+    return { map, vehicle, detail };
+  });
+  function* preparePort(camera, quality, compile) {
+    while (!portBuild.advance()) yield;
+    const { map, detail } = portBuild.get();
+    detail.update(camera, quality, 0, true);
+    yield;
+    scene.fog ??= new T.FogExp2();
+    compile(map);
+    compile(sky);
+    yield;
+    const textures = new Set<T.Texture>();
+    map.traverse((m) => {
+      const texture = (m as T.Mesh<T.BufferGeometry, T.MeshBasicMaterial>).material?.map;
+      if (texture) textures.add(texture);
+    });
+    for (const texture of textures) {
+      yield;
+      renderer.initTexture(texture);
+    }
+    return detail.shadow;
+  }
   function build(name) {
+    if (name === "日落") {
+      const district = portBuild.get();
+      scene.add(district.map);
+      return district;
+    }
     const map = group(scene),
       city = name === "天际都市",
       ice = name === "极地基地";
     const dock = name === "深夜";
     const vehicle = group(map);
-    if (name === "日落") return { map, vehicle, detail: buildPort(map, sign, renderer) };
     if (city) {
       const skylineBlocks: T.BoxGeometry[] = [];
       for (let s of [-1, 1])
@@ -617,7 +649,7 @@ export function harbor(scene, renderer) {
     new T.PointsMaterial({ color: 0xffc875, size: 0.06 }),
   );
   scene.add(bits);
-  return (cam, t, home, night, state, zone, name, quality, myTeam = 0) => {
+  const update = (cam, t, home, night, state, zone, name, quality, myTeam = 0) => {
     if (quality === 3 && !reflection) {
       reflection = new Reflector(new T.PlaneGeometry(250, 250), {
         textureWidth: 512,
@@ -642,7 +674,7 @@ export function harbor(scene, renderer) {
     if (!home && !districts.has(id)) districts.set(id, build(id));
     for (const [k, d] of districts) d.map.visible = k === id && !home;
     const active = districts.get(id);
-    if (port) active.detail(cam, quality, t);
+    if (port) active.detail.update(cam, quality, t);
     active?.vehicle.position.set(
       city ? ((t * 9) % 112) - 56 : ((t * 6) % 164) - 104,
       city ? 8.04 : 1.25,
@@ -703,4 +735,5 @@ export function harbor(scene, renderer) {
       g.rotation.y = cam.rotation.y;
     });
   };
+  return { update, preparePort };
 }

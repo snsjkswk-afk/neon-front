@@ -188,15 +188,18 @@ function staticDaylight(source: T.BufferGeometry) {
   geo.boundingSphere = source.boundingSphere;
   return geo;
 }
-function flatten(o, lighting, daylight, masonry, local = false) {
+function* flatten(o, lighting, daylight, masonry, local = false) {
   o.updateMatrixWorld(true);
   const inv = o.matrixWorld.clone().invert();
   const parts = [];
   o.traverse((m) => {
     if (m.isMesh && m.parent !== o) parts.push(m);
   });
+  const mat = new T.Matrix4();
+  let work = 0;
   for (const m of parts) {
-    const mat = new T.Matrix4().multiplyMatrices(inv, m.matrixWorld);
+    if (++work % 256 === 0) yield;
+    mat.multiplyMatrices(inv, m.matrixWorld);
     mat.decompose(m.position, m.quaternion, m.scale);
     o.add(m);
   }
@@ -207,6 +210,7 @@ function flatten(o, lighting, daylight, masonry, local = false) {
   const signs = [];
   const sectors = new Map();
   for (const mesh of [...o.children]) {
+    if (++work % 256 === 0) yield;
     if (
       !mesh.isMesh ||
       (mesh.material.isMeshBasicMaterial && !mesh.material.map)
@@ -233,6 +237,7 @@ function flatten(o, lighting, daylight, masonry, local = false) {
   }
   const visible = [];
   for (const sector of sectors.values()) {
+    yield;
     bake(sector);
     const mesh = sector.children[0];
     // Bake contact darkening into the merged vertex colours, including at
@@ -287,16 +292,19 @@ function flatten(o, lighting, daylight, masonry, local = false) {
     }
   };
 }
-function floorTex() {
+function* floorTex() {
   let seed = 37;
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   // Ground plan with baked directional shade, mortar joints and paving inlays.
-  return canvas(2688, 2048, (c) => {
+  const texture = canvas(2688, 2048, () => {});
+  const c = texture.image.getContext("2d");
+  function* paint() {
     c.scale(32, 32);
     c.translate(42, 32);
     c.fillStyle = "#b6a494";
     c.fillRect(-42, -32, 84, 64);
-    for (let j = -64; j < 64; j++)
+    for (let j = -64; j < 64; j++) {
+      if (j % 8 === 0) yield;
       for (let i = -43; i < 43; i++) {
         const z = j * 0.5,
           x = i + (j % 2) * 0.5;
@@ -309,6 +317,7 @@ function floorTex() {
         c.fillRect(x + .025, z + .424, .92, .04);
         c.fillRect(x + .934, z + .03, .035, .4);
       }
+    }
     for (const z of [-3.5, 3.5, 18.5, 29.5]) {
       c.fillStyle = "#a57054";
       c.fillRect(-42, z, 84, 0.22);
@@ -342,13 +351,15 @@ function floorTex() {
       c.restore();
     }
     c.fillStyle = "rgba(44,34,52,.09)";
-    for (let i = 0; i < 47000; i++)
+    for (let i = 0; i < 47000; i++) {
+      if (i % 4096 === 0) yield;
       c.fillRect(
         rand() * 84 - 42,
         rand() * 64 - 32,
         0.018 + rand() * 0.13,
         0.026,
       );
+    }
     for (const b of sunset) {
       const h = b.y + b.h / 2;
       if (h < 0.35 || b.k === "step" || b.k === "rim") continue;
@@ -403,7 +414,9 @@ function floorTex() {
       }
       c.restore();
     }
-  });
+  }
+  yield* paint();
+  return texture;
 }
 
 function clock(o) {
@@ -727,7 +740,7 @@ function waterfront(o, detail) {
   }
 }
 
-export function buildPort(root, sign, renderer) {
+export function* buildPort(root, sign, renderer) {
   const lighting = portLight(renderer);
   const map = plaster();
   const daylight = lighting.shade(new T.MeshBasicMaterial({ vertexColors: true, map }));
@@ -737,11 +750,15 @@ export function buildPort(root, sign, renderer) {
   const o = group(root),
     detail = group(root),
     ground = group(root);
-  const paving = floorTex();
+  const animate = waterfrontLife(root, lighting);
+  yield;
+  const paving = yield* floorTex();
+  yield;
   const street = lighting.shade(new T.MeshStandardMaterial({ map: paving, roughness: 1 }));
   const litStreet = lighting.shade(new T.MeshBasicMaterial({ map: paving }));
   litStreet.color.setRGB(1.16, 0.98, 0.84);
   for (const b of sunset) {
+    yield;
     const { k, x, y, z, w, h, d } = b;
     if (k === "slab" || k === "cellar") {
       box(o, stone, x, y, z, w, h, d);
@@ -1009,11 +1026,15 @@ export function buildPort(root, sign, renderer) {
       box(o, stone, x, y + h / 2, z, w + 0.09, 0.14, d + 0.09);
   }
   // Group roof, arch and balcony details by street, keeping sightlines open.
+  yield;
   chapel(o);
+  yield;
   clock(o);
   fountain(o);
+  yield;
   waterfront(o, detail);
   for (const s of [-1, 1]) {
+    yield;
     roof(o, s * 17, 7.25, -9.15, 13.93, 9.24, 0.32);
     // Upper shutters along the back of the houses mark the north cross street.
     box(o, sand, s * 17, 3.42, -13.58, 13.22, 0.23, 0.24);
@@ -1101,8 +1122,11 @@ export function buildPort(root, sign, renderer) {
   }
   for (let i = 0; i < 8; i++)
     box(o, wood, -14 + i * 4, -0.43, 15, 0.23, 0.17, 6);
+  yield;
   neighbourhood(o, detail, sign);
+  yield;
   stores(o, detail, sign);
+  yield;
   sign(
     o,
     "B    /    MERCATO",
@@ -1164,16 +1188,17 @@ export function buildPort(root, sign, renderer) {
     tube(o, clay, x, h + 1.2, z, 13, 2.49, 14, 0.23, 4).rotation.y = pi / 4;
     cypress(o, x + 5, h * 0.14, z, 8.8);
   }
-  const blocks = flatten(o, lighting, daylight, masonry);
-  const lod = flatten(detail, lighting, daylight, masonry, true);
-  const animate = waterfrontLife(root, lighting);
-  return (cam, quality, t) => {
-    lighting.update();
+  const blocks = yield* flatten(o, lighting, daylight, masonry);
+  const lod = yield* flatten(detail, lighting, daylight, masonry, true);
+  function update(cam, quality, t, prepare = false) {
+    if (prepare) lighting.prepare();
+    else lighting.update();
     const view = animate(t, quality, cam);
     if (!view) return;
     for (const panel of ground.children)
       panel.material = quality >= 2 ? street : litStreet;
     blocks(cam.position, quality, view);
     lod(cam.position, quality, view);
-  };
+  }
+  return { update, shadow: lighting.update };
 }

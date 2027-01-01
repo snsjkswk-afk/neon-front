@@ -14,9 +14,9 @@ function batch(scene: T.Scene, part: T.Mesh) {
   mesh.sortObjects = false;
   // Let BatchedMesh cull each part separately for the eye and the shadow pass.
   mesh.frustumCulled = false;
+  mesh.visible = false;
   scene.add(mesh);
-  function add(part: T.Mesh) {
-    const g = part.geometry;
+  function register(g: T.BufferGeometry) {
     let id = ids.get(g);
     if (id === undefined) {
       const n = g.attributes.position.count;
@@ -27,6 +27,10 @@ function batch(scene: T.Scene, part: T.Mesh) {
       id = mesh.addGeometry(g);
       ids.set(g, id);
     }
+    return id;
+  }
+  function add(part: T.Mesh) {
+    const id = register(part.geometry);
     if (used === allocated) {
       if (used === slots) mesh.setInstanceCount((slots *= 2));
       mesh.addInstance(id);
@@ -43,7 +47,7 @@ function batch(scene: T.Scene, part: T.Mesh) {
     mesh.visible = used > 0;
     used = 0;
   }
-  return { add, finish };
+  return { add, finish, register, mesh };
 }
 
 export function batchPlayers(
@@ -54,7 +58,7 @@ export function batchPlayers(
 ) {
   const hidden: T.Mesh[] = [];
   const batches = new Map<T.Material, ReturnType<typeof batch>>();
-  function collect(node: T.Object3D) {
+  function groupFor(node: T.Object3D) {
     const part = node as T.Mesh;
     if (
       !part.isMesh ||
@@ -67,8 +71,13 @@ export function batchPlayers(
     const material = part.material;
     let group = batches.get(material);
     if (!group) batches.set(material, (group = batch(scene, part)));
-    group.add(part);
-    hidden.push(part);
+    return group;
+  }
+  function collect(node: T.Object3D) {
+    const group = groupFor(node);
+    if (!group) return;
+    group.add(node as T.Mesh);
+    hidden.push(node as T.Mesh);
   }
   scene.onBeforeRender = (_renderer, _scene, view) => {
     // Reflections reuse the same poses. A rig only contains its active LOD.
@@ -83,6 +92,16 @@ export function batchPlayers(
     if (view !== camera) return;
     for (const part of hidden) part.visible = true;
     hidden.length = 0;
+  };
+  // Register shared geometry but never submit a live instance from the menu.
+  return (model: T.Object3D, compile: (mesh: T.Mesh) => void) => {
+    if (!enabled()) return;
+    const oldSize = batches.size;
+    model.traverse((node) => {
+      groupFor(node)?.register((node as T.Mesh).geometry);
+    });
+    if (batches.size !== oldSize)
+      for (const group of batches.values()) compile(group.mesh);
   };
 }
 
@@ -115,6 +134,7 @@ export function tracers(scene: T.Scene) {
       }`,
   });
   const mesh = new T.InstancedMesh(geometry, material, limit);
+  mesh.setColorAt(0, new T.Color());
   mesh.frustumCulled = mesh.visible = false;
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
   scene.add(mesh);
@@ -155,5 +175,5 @@ export function tracers(scene: T.Scene) {
       opacity.needsUpdate = true;
     }
   }
-  return { launch, update };
+  return { launch, update, mesh };
 }

@@ -16,7 +16,8 @@ import {
 import { drawPortRadar } from "./portRadar";
 import { districtName, escortZ } from "../../shared/sunset.ts";
 import { characterNames } from "./nameplates";
-import { adapt, render, flash, burst, resize, renderer, mouse, kick } from "./render";
+import { adapt, render, flash, burst, resize, renderer, mouse, kick, prepareGame } from "./render";
+import { menuPreparation } from "./preparation";
 import { TriggerFeedback } from "./gunfeel";
 import { preview } from "./preview";
 import { beaconHint } from "./beacons";
@@ -337,6 +338,7 @@ function home() {
   show("board", false);
   document.exitPointerLock?.();
   if (!socket.connected) socket.connect();
+  prepareMenu();
 }
 function enter(o) {
   if (!socket.connected) return msg("正在连接服务器");
@@ -1624,7 +1626,9 @@ function loop(ms) {
   if (active) feedback(ms);
   // Keep rendering the last shot without resuming input or prediction.
   const showBattle = active || (room?.phase === "end" && playingFinalHit());
-  if ($("menu").hidden || opts.liveScene)
+  // A room event can precede the first snapshot. Don't construct a lobby
+  // avatar for the single frame between the two messages.
+  if ((room?.phase !== "play" || active) && ($("menu").hidden || opts.liveScene))
     render(ms / 1000, dt, opts, room, frame, ps, showBattle ? me : null, u, zoom);
   count++;
   if (ms - mark > 1000) {
@@ -1654,3 +1658,9 @@ function loop(ms) {
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
+const prepareMenu = menuPreparation(
+  prepareGame(opts.kit),
+  () => !document.hidden && !room && !$("menu").hidden,
+);
+document.addEventListener("visibilitychange", prepareMenu);
+prepareMenu();

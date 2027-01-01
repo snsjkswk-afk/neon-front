@@ -1,7 +1,7 @@
 import { dress } from "./atelier";
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { mergeParts } from "./geometryBatch";
 import { gear } from "../../shared/world.ts";
 import armor from "./armor.json";
 
@@ -70,8 +70,8 @@ export function box(o, c, x, y, z, w, h, d, glow = false, round = 0) {
 }
 export function bake(o) {
   for (let luminous of [false, true]) {
-    const geos = [];
-    for (let m of [...o.children]) {
+    const parts = [];
+    for (const m of o.children) {
       // The vertex-colour batches cannot preserve signage or glass.
       if (
         !m.isMesh ||
@@ -80,18 +80,11 @@ export function bake(o) {
         !!m.material.isMeshBasicMaterial !== luminous
       )
         continue;
-      m.updateMatrix();
-      let g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
-      g.applyMatrix4(m.matrix);
-      const n = g.attributes.position.count,
-        cs = new Float32Array(n * 3);
-      for (let i = 0; i < n; i++) m.material.color.toArray(cs, i * 3);
-      g.setAttribute("color", new T.BufferAttribute(cs, 3));
-      geos.push(g);
-      o.remove(m);
+      parts.push(m);
     }
-    if (!geos.length) continue;
-    const mesh = new T.Mesh(mergeGeometries(geos), luminous ? lit : flat);
+    if (!parts.length) continue;
+    const mesh = new T.Mesh(mergeParts(parts), luminous ? lit : flat);
+    for (const part of parts) o.remove(part);
     mesh.receiveShadow = mesh.castShadow = !luminous;
     o.add(mesh);
   }
