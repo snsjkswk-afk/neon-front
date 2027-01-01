@@ -1,4 +1,5 @@
-import { dress } from "./atelier";
+import { dress } from "./atelier.ts";
+import { hardware, tube } from "./weaponParts.ts";
 import * as T from "three";
 import { gear } from "../../shared/world.ts";
 import { bake, box, forged } from "./modelParts.ts";
@@ -10,7 +11,7 @@ const dark = 0x112033,
   steel = 0x425972,
   white = 0xe4ebed,
   orange = 0xff5824;
-export function device(id, close = false) {
+export function device(id: number, close: boolean | "preview" = false) {
   const o = new T.Group(),
     c = gear[id][2],
     shell = [white, 0x675394, 0x9ebccb, 0xce5023, 0xf9ba35, white][id],
@@ -85,12 +86,12 @@ export function device(id, close = false) {
         -s * 0.45;
     }
   } else if (id === 2) {
-    b(dark, 0, 0.15, -0.024, 0.087, 0.088, 0.33);
+    tube(o, dark, -0.022, 0.053, 0.368, 0.15, close ? 20 : 8);
     for (const z of [-0.195, 0.1, 0.15]) {
       ring(z, 0.067, 0.015, black, false, 0.15);
       ring(z + 0.012, 0.057, 0.004, c, true, 0.15);
     }
-    b(0x125066, 0, 0.15, 0.15, 0.09, 0.09, 0.009, true);
+    if (!close) tube(o, 0x125066, 0.161, 0.051, 0.008, 0.15, 8, true);
     for (let i = 0; i < 4; i++)
       ring(-0.34 - i * 0.055, 0.072, 0.009, i % 2 ? steel : c, i % 2 === 0);
   } else if (id === 3) {
@@ -130,20 +131,16 @@ export function device(id, close = false) {
       ).rotation.z = a;
     }
   }
-  if (close) {
-    // Recess the bore inside concentric shrouds, with a distinct muzzle per kit.
-    if (id !== 5) {
-      const front = [-0.49, -0.382, -0.605, -0.37, -0.232][id];
-      o.userData.muzzleZ = front;
-      const bore = [0.057, 0.047, 0.046, 0.085, 0.036][id];
-      const tube = (z, radius, length, color) => {
-        const m = box(o, color, 0, 0, z, 1, 1, 1);
-        m.geometry = new T.CylinderGeometry(radius, radius, length, 16);
-        m.rotation.x = Math.PI / 2;
-      };
-      const back = -len * 0.34;
-      tube((front + back) / 2, bore, back - front, dark);
-      tube(front + 0.039, bore * 1.16, 0.069, steel);
+  // Seat the forward rings on a continuous barrel even on the world models.
+  if (id !== 5) {
+    const front = [-0.49, -0.382, -0.605, -0.37, -0.232][id];
+    const bore = [0.057, 0.047, 0.046, 0.085, 0.036][id];
+    const back = -len * 0.34;
+    o.userData.muzzleZ = front;
+    tube(o, dark, (front + back) / 2, bore, back - front, 0, close ? 16 : 6);
+    if (close) {
+      tube(o, steel, front + 0.039, bore * 1.16, 0.069);
+      tube(o, black, front - 0.001, bore * 0.87, 0.004);
       ring(front, bore, 0.009, black);
       ring(front - 0.001, bore * 0.72, 0.004, c, true);
       for (const s of [-1, 1]) {
@@ -159,6 +156,9 @@ export function device(id, close = false) {
       b(orange, 0, -0.142, grip - 0.09, 0.019, 0.048, 0.015).rotation.x = 0.27;
       b(steel, 0, -0.281, grip + 0.029, 0.105, 0.026, 0.121);
     }
+  }
+  if (close) {
+    hardware(o, id, w, len, end, shell, c);
     // Chamfered housing around the live ammunition display.
     for (const s of [-1, 1]) {
       b(dark, s * w, 0.003, end + 0.021, 0.027, 0.13, 0.039);
@@ -203,7 +203,7 @@ export function device(id, close = false) {
         0.096,
       ).rotation.x = -0.15;
       b(black, s * w * 0.86, 0.063, end + 0.013, 0.021, 0.018, 0.019);
-      b(orange, s * w * 0.86, 0.063, end + 0.024, 0.011, 0.006, 0.004, true);
+      b(c, s * w * 0.86, 0.063, end + 0.024, 0.011, 0.006, 0.004, true);
       forged(
         "rail",
         o,
@@ -217,7 +217,7 @@ export function device(id, close = false) {
       );
       for (let i = 0; i < 4; i++)
         b(
-          i === 0 ? orange : steel,
+          i === 0 ? c : steel,
           s * (w + 0.046),
           0.068,
           -len * (0.25 + i * 0.036),
@@ -254,7 +254,15 @@ export function device(id, close = false) {
     }
   }
   b(steel, 0, 0, end, w * 1.95, 0.14, 0.036);
-  b(black, 0, 0.018, end + 0.019, w * 1.7, 0.08, 0.012);
+  if (close) {
+    b(black, 0, 0.017, end + 0.03, w * 1.76, 0.08, 0.027);
+    b(dark, 0, 0.068, end - .001, w * 1.52, .019, .076);
+    b(steel, 0, 0.077, end - .007, w * 1.18, .008, .046);
+    for (let i = -2; i <= 2; i++)
+      b(i ? black : c, w * i * .19, .081, end - .007, w * .115, .004, .029, !i);
+  } else {
+    b(black, 0, 0.018, end + 0.019, w * 1.7, 0.08, 0.012);
+  }
   b(c, 0, -0.044, end + 0.019, 0.035, 0.009, 0.007, true);
   if (!close) {
     dress(o, id, w, end, len, false);

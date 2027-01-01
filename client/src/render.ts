@@ -588,6 +588,7 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
         : me.energy,
       level,
       drop,
+      id === 5 && !!me.shield,
     );
     const rhythm = [1, 1.28, 0.78, 0.93, 1.45, 0.65][id];
     const breath = opts.bob ? 0.004 * Math.sin(t * 2.9 * rhythm) : 0;
@@ -599,7 +600,7 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
         breath + recoil.pitch * 0.095 -
         sprint +
         inspect * 0.106 +
-        aim * (id === 0 ? 0.065 : 0.033) -
+        aim * (id === 0 ? 0.065 : id === 5 ? 0 : 0.033) -
         drop * 0.095 -
         swap +
         sway * (1 - aim) -
@@ -618,7 +619,7 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
         inspect * (phase - 0.5) * [1.9, -2.3, 1.4, 2.2, -1.9, 3.8][id],
     );
     m.updateMatrix();
-    for (const pose of m.userData.arms) pose();
+    m.userData.poseArms(me.skin ?? opts.skin);
     if (m.visible && recoil.glow > 0) {
       m.localToWorld(muzzle.position.set(0, 0, m.userData.muzzleZ - 0.025));
       muzzle.scale.setScalar(recoil.glow * 2);

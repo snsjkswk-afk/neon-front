@@ -52,7 +52,7 @@ function profile(kind: Shape, mirror: boolean, bevel: boolean) {
   return geo;
 }
 
-function plates(parent: T.Object3D, hero: boolean) {
+export function plates(parent: T.Object3D, hero: boolean) {
   return (kind: Shape, color: number, x: number, y: number, z: number,
     w: number, h: number, d: number, mirror = false) => {
     const part = box(parent, color, x, y, z, w, h, d);
@@ -61,7 +61,7 @@ function plates(parent: T.Object3D, hero: boolean) {
   };
 }
 
-function palette(team: number, skin: number, hero: boolean) {
+export function palette(team: number, skin: number, hero: boolean) {
   const heavy = skin === 1, scout = skin === 2;
   const shell = (hero ? [0xe2edf1, 0xcd4027, 0x455780]
     : team ? [0xfe5834, 0xe1351f, 0xc82b3a] : [0xc1e5f2, 0x258bd2, 0x365994])[skin];
