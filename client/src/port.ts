@@ -241,7 +241,7 @@ function* flatten(source, o, lighting, daylight, masonry, compile, local = false
   const visible = [];
   for (const sector of sectors.values()) {
     yield;
-    const mesh = new T.Mesh(mergeParts(sector), masonry);
+    const mesh = new T.Mesh(mergeParts(sector, true), masonry);
     mesh.receiveShadow = true;
     o.add(mesh);
     // Bake contact darkening into the merged vertex colours, including at
@@ -267,6 +267,8 @@ function* flatten(source, o, lighting, daylight, masonry, compile, local = false
     if (!local) {
       const caster = new T.BufferGeometry();
       caster.setAttribute("position", position);
+      // Keep the full index. streetFaces installs a separate view-only index.
+      caster.setIndex(geometry.index);
       lighting.add(caster);
     }
     geometry.computeBoundingBox();

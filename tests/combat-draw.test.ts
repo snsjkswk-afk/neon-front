@@ -3,6 +3,48 @@ import assert from "node:assert/strict";
 import * as T from "three";
 import { batchPlayers, tracers } from "../client/src/combatDraw.ts";
 
+test("战斗渲染 / 满员预热与远近切换复用缓冲，不漏画也不残留旧装备", () => {
+  const scene = new T.Scene(), camera = new T.Camera();
+  const actors = new Map<string, { rig: T.Group }>();
+  const prepare = batchPlayers(scene, camera, actors, () => true);
+  const make = (count: number, glow: boolean) => {
+    const shape = new T.BufferGeometry();
+    shape.setAttribute("position", new T.BufferAttribute(new Float32Array(count * 3), 3));
+    const mesh = new T.Mesh(shape, glow
+      ? new T.MeshBasicMaterial({ vertexColors: true })
+      : new T.MeshStandardMaterial({ vertexColors: true }));
+    mesh.castShadow = !glow;
+    return mesh;
+  };
+  const rig = new T.Group();
+  const solid = make(75096, false), glow = make(9072, true);
+  rig.add(solid, glow);
+  prepare(rig, () => {});
+  const batches = scene.children.filter((m) => m instanceof T.BatchedMesh);
+  assert.equal(batches.length, 2);
+  const buffers = batches.map((m) => m.geometry.attributes.position);
+  assert.ok(batches.every((m) => m.instanceCount === 0 && !m.visible));
+  const extra = new T.Group();
+  for (const [model, count] of [[solid, 3168], [glow, 1296]] as const) {
+    const part = model.clone();
+    part.geometry = make(count, model === glow).geometry;
+    extra.add(part);
+  }
+  prepare(extra, () => {});
+  for (let i = 0; i < 15; i++) actors.set(String(i), { rig: rig.clone() });
+  for (const model of [rig, extra, rig]) {
+    actors.set("0", { rig: model });
+    scene.onBeforeRender(null, scene, camera, null);
+    for (const [i, mesh] of batches.entries()) {
+      assert.equal(mesh.geometry.attributes.position, buffers[i]);
+      assert.equal(mesh.getGeometryIdAt(0), model === rig ? 0 : 1);
+      assert.equal(mesh.instanceCount, 15);
+      assert.ok(mesh.visible);
+    }
+    scene.onAfterRender(null, scene, camera, null);
+  }
+});
+
 test("战斗渲染 / 切画质、切模型、退出和反射不残留上帧人物", () => {
   const scene = new T.Scene(),
     camera = new T.Camera(),
