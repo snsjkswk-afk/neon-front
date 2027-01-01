@@ -4,9 +4,8 @@ import * as T from "three";
 // material only after Three has updated all joint matrices for this frame.
 function batch(scene: T.Scene, part: T.Mesh) {
   const ids = new Map<T.BufferGeometry, number>();
-  // Six pilot variants, distant silhouettes and the complete weapon set use
-  // 78,264 opaque and 10,368 emissive vertices. Avoid a first-fight resize
-  // and copying both buffers. Keep growth for future models.
+  // Fit all six pilots, both silhouettes and the full weapon set without
+  // copying either buffer in the first fight. Keep growth for future models.
   let capacity = part.castShadow ? 81920 : 12288;
   let slots = 256,
     allocated = 0,
