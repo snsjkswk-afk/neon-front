@@ -146,7 +146,14 @@ io.on("connection", (s) => {
     if (o.resume) {
       b = a && humans(a).find((q) => q.token === o.resume);
       if (!b) return s.emit("home");
-      io.sockets.sockets.get(b.sid)?.disconnect(true);
+      const previous = io.sockets.sockets.get(b.sid);
+      if (previous) {
+        // Claim the seat before disconnect fires synchronously. The old
+        // socket's ownership guard then skips offline and host migration.
+        b.sid = s.id;
+        releaseInput(b);
+        previous.disconnect(true);
+      }
     } else {
       const quickMode = one(o.mode, [
         "TDM",

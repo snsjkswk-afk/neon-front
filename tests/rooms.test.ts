@@ -34,6 +34,17 @@ test(
       [0, 1],
     );
     assert.equal(c.room.ps.length, 1);
+    // A replacement transport can arrive before the old one times out.
+    const oldHost = a;
+    const closed = once(oldHost, "disconnect");
+    const handoff = once(b, "room");
+    a = await enter({ resume: oldHost.token, code: oldHost.code });
+    await closed;
+    const [snapshot] = await handoff;
+    assert.equal(a.uid, oldHost.uid);
+    assert.equal(snapshot.host, a.uid);
+    assert.equal(snapshot.ps.length, 2);
+    assert.equal(snapshot.ps.find((q) => q.id === a.uid).off, false);
     const firstDrop = once(a, "room");
     b.close();
     await firstDrop;
