@@ -1,4 +1,4 @@
-import { chime, prism } from "./chime";
+import { chime, finaleBeats, prism } from "./chime";
 let ctx, opts;
 let bus: GainNode | undefined;
 let finishUntil = 0;
@@ -57,16 +57,14 @@ export function elimination(streak: number) {
   // Same filtered crack as a local shot, with a shorter release.
   const glass = opts.timbre !== 1 && opts.timbre !== 2;
   if (opts.timbre === 2) accent(output, now, 0.052, false);
-  if (glass) {
-    if (streak >= 4) {
-      finishUntil = now + (streak >= 5 ? 0.97 : 0.72);
-      accent(output, now, streak === 4 ? 0.172 : 0.228, true);
-    }
-  } else if (streak >= 4) {
-    const landing = streak === 4 ? 0.215 : 0.244;
+  if (streak >= 5) {
+    finishUntil = now + 1;
+    accent(output, now + finaleBeats[3], 0.11, false);
+  } else if (streak === 4) {
+    const landing = glass ? 0.172 : 0.215;
     accent(output, now, landing, true);
-    accent(output, now + landing, streak === 4 ? 0.16 : 0.34, false);
-    finishUntil = now + (streak === 4 ? 0.73 : 0.9);
+    if (!glass) accent(output, now + landing, 0.16, false);
+    finishUntil = now + (glass ? 0.72 : 0.73);
   }
   for (const note of glass ? prism(streak) : chime(streak, opts.timbre === 1)) {
     const osc = ctx.createOscillator(),

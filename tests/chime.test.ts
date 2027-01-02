@@ -2,6 +2,20 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { chime, prism } from "../client/src/chime.ts";
 
+test("every five-kill cue has four separated attacks, with bass on the last", () => {
+  for (const notes of [prism(5), chime(5, false), chime(5, true)]) {
+    const strikes = notes.filter(n => !n.pan && n.from === n.to && n.gain >= 0.24);
+    assert.equal(strikes.length, 4);
+    for (let i = 1; i < 4; i++) {
+      assert.ok(strikes[i].delay - strikes[i-1].delay >= 0.12);
+      assert.ok(strikes[i-1].delay + strikes[i-1].length < strikes[i].delay);
+    }
+    const last = strikes[3];
+    assert.ok(notes.some(n => n.to < 45 && Math.abs(n.delay - last.delay) < 0.01));
+    assert.ok(last.length >= 0.45);
+  }
+});
+
 test("prism tiers rise immediately and separate sweep from final impact", () => {
   let last = 0;
   for (let tier = 1; tier <= 5; tier++) {

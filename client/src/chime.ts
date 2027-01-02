@@ -1,3 +1,7 @@
+// Leave a short silence after each of the first three strikes. Only the
+// fourth has a sustained tail. All timbres share the same timing.
+export const finaleBeats = [0, 0.132, 0.264, 0.432] as const;
+
 // A struck glass core, short upward chirp and detuned stereo reflections.
 export function prism(streak: number) {
   const tier = Math.max(1, Math.min(5, Math.floor(streak)));
@@ -19,7 +23,7 @@ export function prism(streak: number) {
   }
   voice(230, 61, 0, 0.135, 0.29);
   voice(3250, 1020, 0, 0.026, 0.115, 0, "triangle");
-  ring(root, 0, 0.32 + tier * 0.027, 0.32);
+  ring(root, 0, tier === 5 ? 0.078 : 0.32 + tier * 0.027, 0.32);
   if (tier === 2) ring(root * 1.32, 0.073, 0.29, 0.19);
   if (tier === 3) {
     ring(root * 0.81, 0.056, 0.21, 0.16);
@@ -31,12 +35,13 @@ export function prism(streak: number) {
     ring(root * 1.68, 0.172, 0.49, 0.27);
   }
   if (tier === 5) {
-    // Leave a gap before the low impact and broad, sustained resolution.
-    ring(root * 1.58, 0.06, 0.18, 0.2);
-    voice(168, 39, 0.228, 0.35, 0.34);
-    ring(root * 0.63, 0.228, 0.69, 0.26);
-    ring(root * 1.26, 0.254, 0.62, 0.19);
-    voice(1720, 1713, 0.29, 0.54, 0.095, 0.49);
+    const [, second, third, last] = finaleBeats;
+    ring(root * 1.16, second, 0.078, 0.34);
+    ring(root * 1.43, third, 0.1, 0.36);
+    voice(168, 39, last, 0.35, 0.36);
+    ring(root * 0.69, last, 0.51, 0.3);
+    voice(root * 1.38, root * 1.38, last + 0.009, 0.48, 0.18);
+    voice(1720, 1713, last, 0.46, 0.095, 0.49);
   }
   return notes;
 }
@@ -78,6 +83,24 @@ export function chime(streak: number, bright: boolean) {
     add(body * 6, body * 2, 0.054, 0.033, 0.09, 0, "triangle");
     add(body * 4, body, 0.082, 0.042, 0.065, 0, "triangle");
   }
+  if (tier === 5) {
+    const [, second, third, last] = finaleBeats;
+    const type = bright ? "sine" : "triangle";
+    add(root, root, 0, 0.125, 0.3, 0, type);
+    add(root * 2.012, root * 2, 0, 0.09, 0.1);
+    for (const [at, ratio] of [[second, 1.16], [third, 1.43]]) {
+      const f = root * ratio;
+      add(f, f, at, 0.128, 0.34, 0, type);
+      add(f * 2.1, f * 2, at, 0.08, 0.13);
+      add(175, 65, at, 0.105, 0.18);
+    }
+    add(155, 36, last, 0.37, 0.41);
+    add(4100, 430, last, 0.082, 0.085, 0, "triangle");
+    add(root * 1.12, root * 1.12, last, 0.46, 0.25, 0, type);
+    add(root * 1.68, root * 1.68, last, 0.46, 0.17, -0.55);
+    add(root * 2.8, root * 2.8, last, 0.46, 0.11, 0.55);
+    return notes;
+  }
   add(root, root, 0.012, bright ? 0.36 : 0.23, bright ? 0.22 : 0.14, 0, bright ? "sine" : "triangle");
   add(root * 2.012, root * 2, 0.016, 0.25, 0.095, -0.28);
   add(root * 3.06, root * 3, 0.02, 0.19, bright ? 0.1 : 0.055, 0.28);
@@ -99,24 +122,10 @@ export function chime(streak: number, bright: boolean) {
     add(f * 2.76, f * 2.72, at, 0.12, gain * 0.33, -pan);
     add(f * 1.012, f, at + 0.032, tail - 0.04, gain * 0.43, -pan);
   }
-  if (tier === 4) {
-    strike(1.25, 0.055, 0.17, -0.36, 0.21);
-    strike(1.5, 0.112, 0.21, 0.36, 0.26);
-    add(root * 0.7, root * 2, 0.108, 0.11, 0.085, 0, "triangle");
-    strike(2, 0.215, 0.23, 0, 0.51);
-    add(root / 2, root / 2, 0.215, 0.45, 0.23);
-  } else {
-    strike(2, 0.048, 0.16, 0.42, 0.22);
-    strike(1.5, 0.116, 0.19, -0.42, 0.2);
-    add(155, 36, 0.244, 0.37, 0.41);
-    add(4100, 430, 0.244, 0.082, 0.085, 0, "triangle");
-    // Resolve onto the next octave of the first tier, in open voicing.
-    const tonic = 2 ** (2 / 12);
-    strike(tonic, 0.244, 0.22, 0, 0.65);
-    strike(tonic * 1.5, 0.266, 0.16, -0.48, 0.6);
-    strike(tonic * 2.5, 0.316, 0.11, 0.48, 0.54);
-    strike(tonic * 2, 0.384, 0.13, 0, 0.51);
-    add((root * tonic) / 4, (root * tonic) / 4, 0.275, 0.61, 0.22);
-  }
+  strike(1.25, 0.055, 0.17, -0.36, 0.21);
+  strike(1.5, 0.112, 0.21, 0.36, 0.26);
+  add(root * 0.7, root * 2, 0.108, 0.11, 0.085, 0, "triangle");
+  strike(2, 0.215, 0.23, 0, 0.51);
+  add(root / 2, root / 2, 0.215, 0.45, 0.23);
   return notes;
 }
