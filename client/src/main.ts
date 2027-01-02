@@ -16,7 +16,7 @@ import {
 import { drawPortRadar } from "./portRadar";
 import { districtName, escortZ } from "../../shared/sunset.ts";
 import { characterNames } from "./nameplates";
-import { adapt, render, flash, burst, resize, renderer, mouse, kick, prepareGame, inspection } from "./render";
+import { budget, render, flash, burst, resize, renderer, mouse, kick, prepareGame, inspection } from "./render";
 import { menuPreparation } from "./preparation";
 import { TriggerFeedback } from "./gunfeel";
 import { preview } from "./preview";
@@ -41,6 +41,7 @@ const opts = Object.assign(
     skin: 0,
     kit: 0,
     quality: 1,
+    targetFPS: -1,
     fov: 78,
     sens: 1,
     bob: true,
@@ -177,7 +178,7 @@ $("keyArt").onerror = () => {
   $("sceneLabel").parentElement.hidden = true;
 };
 if ($("keyArt").complete && !$("keyArt").naturalWidth) $("keyArt").onerror();
-resize(opts.quality);
+resize(opts.quality, opts.targetFPS);
 let room: any,
   me: any,
   uid,
@@ -546,6 +547,11 @@ function configure() {
       [2, "高 · 辉光"],
       [3, "极致 · 辉光与环境遮蔽"],
     ]) +
+      select("targetFPS", "动态分辨率", [
+        [-1, "自动 · 跟随刷新率"],
+        ...[60, 90, 120, 144, 165, 240].map((fps) => [fps, "目标 " + fps + " FPS"]),
+        [0, "关闭 · 固定渲染比例"],
+      ]) +
       slider("fov", "视野", 60, 110, 1) +
       slider("sens", "灵敏度", 0.2, 3, 0.1) +
       '<label>镜头晃动<input id="bob" type="checkbox" ' +
@@ -569,6 +575,11 @@ function configure() {
       ),
   );
   $("quality").value = opts.quality;
+  $("targetFPS").value = opts.targetFPS;
+  $("targetFPS").onchange = (e) => {
+    resize(opts.quality, opts.targetFPS = +e.target.value);
+    save();
+  };
   $("timbre").value = opts.timbre;
   $("timbre").onchange = (e) => {
     silence();
@@ -577,7 +588,7 @@ function configure() {
     save();
   };
   $("quality").onchange = (e) => {
-    resize((opts.quality = +e.target.value));
+    resize((opts.quality = +e.target.value), opts.targetFPS);
     save();
   };
   $("bob").onchange = (e) => {
@@ -1606,8 +1617,9 @@ function hud() {
     }
   ctx.restore();
 }
+const encoder = new TextEncoder();
 const bytes = (a) =>
-  typeof a === "string" ? new TextEncoder().encode(a).length : 0;
+  debug && typeof a === "string" ? encoder.encode(a).length : 0;
 socket.io.on("open", () => {
   socket.io.engine.on("packet", (p) => (rx += bytes(p.data)));
   socket.io.engine.on("packetCreate", (p) => (tx += bytes(p.data)));
@@ -1617,7 +1629,13 @@ let lastHUD = 0,
   count = 0,
   mark = 0,
   foot = 0;
+document.addEventListener("visibilitychange", () => {
+  budget.interrupt();
+  mark = last = performance.now();
+  count = rx = tx = 0;
+});
 function loop(ms) {
+  if (!document.hidden) budget.sample(ms - last);
   let dt = Math.min(0.05, (ms - last) / 1000);
   last = ms;
   const active = room?.phase === "play" && me?.hp != null && frame;
@@ -1651,6 +1669,9 @@ function loop(ms) {
   }
   jumpTap = false;
   if (active) feedback(ms);
+  // Resize before drawing. Assigning canvas dimensions clears its pixels.
+  if (ms - mark > 1000 && budget.finish(!!active && !document.hidden && !dialog))
+    resize();
   // Keep rendering the last shot without resuming input or prediction.
   const showBattle = active || (room?.phase === "end" && playingFinalHit());
   // A room event can precede the first snapshot. Don't construct a lobby
@@ -1660,11 +1681,11 @@ function loop(ms) {
   count++;
   if (ms - mark > 1000) {
     const rate = 1000 / (ms - mark);
-    if (active) adapt(count * rate);
     if (debug)
       $("debug").textContent =
         Math.round(count * rate) +
-        " FPS　" +
+        " FPS　P95 " + budget.p95.toFixed(1) + " ms　" +
+        renderer.domElement.width + "×" + renderer.domElement.height + "　" +
         ping +
         " ms　Draw " +
         renderer.info.render.calls +

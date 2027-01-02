@@ -8,6 +8,7 @@ import { batchPlayers, tracers } from "./combatDraw";
 import { WeaponMotion } from "./gunfeel";
 import { Inspection } from "./inspection";
 import { handling } from "./audio";
+import { FrameBudget } from "./frameBudget";
 import {
   layout,
   gear,
@@ -21,25 +22,7 @@ export const renderer = new T.WebGLRenderer({
   powerPreference: "high-performance",
 });
 renderer.info.autoReset = false;
-let resolution = 1,
-  slow = 0,
-  fast = 0;
-export function adapt(fps) {
-  if (document.hidden || fps < 1) return;
-  slow = fps < 46 ? slow + 1 : 0;
-  fast = fps > 57 ? fast + 1 : 0;
-  const next =
-    slow >= 3
-      ? Math.max(0.72, resolution - 0.1)
-      : fast >= 6
-        ? Math.min(1, resolution + 0.05)
-        : resolution;
-  if (next !== resolution) {
-    resolution = next;
-    slow = fast = 0;
-    resize();
-  }
-}
+export const budget = new FrameBudget();
 renderer.toneMapping = T.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.17;
 renderer.shadowMap.type = T.PCFShadowMap;
@@ -54,12 +37,12 @@ key.position.set(-3, 12, 6);
 scene.add(key);
 let effects: ReturnType<typeof sceneEffects> | undefined,
   quality = 1;
-export function resize(q = quality) {
+export function resize(q = quality, target?: number) {
+  if (target !== undefined) budget.configure(target);
   quality = q;
-  renderer.setPixelRatio(
-    Math.min(devicePixelRatio, [0.7, 1, 1.15, 1.55][q]) * resolution,
-  );
-  renderer.setSize(innerWidth, innerHeight, false);
+  // One buffer resize instead of reallocating it twice at every scale step.
+  renderer.setDrawingBufferSize(innerWidth, innerHeight,
+    Math.min(devicePixelRatio, [0.7, 1, 1.15, 1.55][q]) * budget.scale);
   cam.aspect = innerWidth / innerHeight;
   lens.aspect = cam.aspect;
   lens.updateProjectionMatrix();
