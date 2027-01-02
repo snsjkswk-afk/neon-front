@@ -1,6 +1,7 @@
 import * as T from "three";
 import { gear } from "../../shared/world.ts";
 import { fitArms } from "./arms.ts";
+import type { Inspection } from "./inspection.ts";
 
 function texture(w, h, paint) {
   const el = document.createElement("canvas");
@@ -220,7 +221,7 @@ export function dress(o, id, w, end, len, close) {
     mesh(o, geometry, shell, s * (w + .024) + (s > 0 ? .021 : 0), 0, 0).rotation.y = -Math.PI / 2;
   if (!close) return;
   if (id === 2) optic(o);
-  const ink = texture(512, 128, (c) => {
+  function serial(c: CanvasRenderingContext2D) {
     c.fillStyle = "#101c2a";
     c.fillRect(0, 0, 512, 128);
     c.fillStyle = "#" + tint.getHexString();
@@ -237,16 +238,18 @@ export function dress(o, id, w, end, len, close) {
       c.fillStyle = i % 2 ? "#fff4" : "#0006";
       c.fillRect((i * 137) % 512, (i * 71) % 128, i % 19, 1);
     }
-  });
+  }
+  const ink = texture(512, 128, serial);
   const side = -w - 0.052, scale = id >= 4 ? .82 : 1;
-  mesh(
+  const plate = mesh(
     o,
     new T.PlaneGeometry(len * 0.41, len * 0.1025),
-    new T.MeshStandardMaterial({ map: ink }),
+    new T.MeshStandardMaterial({ map: ink, emissiveMap: ink }),
     side,
     0.002,
     -len * .045,
-  ).rotation.y = -Math.PI / 2;
+  );
+  plate.rotation.y = -Math.PI / 2;
   const light = new T.MeshBasicMaterial({ color });
   const strip = mesh(
     o,
@@ -288,16 +291,48 @@ export function dress(o, id, w, end, len, close) {
   if (close !== "preview") fitArms(o, id, w, len, end * 0.58);
   let old = "";
   const warning = new T.Color(0xff6439);
-  o.userData.update = (t, value, level, drop, active = false) => {
+  let shown = -1, shownBars = -1;
+  o.userData.update = (t, value, level, drop, active = false, pose?: Inspection, kills = 0) => {
     const fill = T.MathUtils.clamp(level, 0, 1);
+    const scan = pose?.scan ?? 0;
     const progress = typeof value === "string";
     const low = !progress && id !== 5 && fill <= .25;
+    // Use the existing nameplate texture, repainting only on a state change.
+    const count = scan > .22 ? kills : -1;
+    const bars = count < 0 ? -1 : Math.ceil(fill * 6);
+    if (shown !== count || shownBars !== bars) {
+      shown = count;
+      shownBars = bars;
+      const c = ink.image.getContext("2d");
+      if (count < 0) {
+        plate.material.emissive.set(0);
+        serial(c);
+      } else {
+        plate.material.emissive.setRGB(.55, .55, .55);
+        c.fillStyle = "#041321";
+        c.fillRect(0, 0, 512, 128);
+        c.fillStyle = "#" + tint.getHexString();
+        c.fillRect(0, 0, 8, 128);
+        c.font = "italic 900 44px Arial";
+        c.fillText(name, 24, 55, 183);
+        c.font = "bold 37px monospace";
+        c.fillText("KILLS", 237, 78);
+        c.fillStyle = "#f0fcff";
+        c.font = "900 106px monospace";
+        c.fillText(String(count).padStart(2, "0"), 360, 98, 143);
+        for (let i = 0; i < 6; i++) {
+          c.fillStyle = i >= bars ? "#27354c" : low ? "#ff743d" : "#f0fcff";
+          c.fillRect(26 + 31 * i, 76, 23, 20);
+        }
+      }
+      ink.needsUpdate = true;
+    }
     strip.visible = fill > 0;
     strip.scale.x = fill;
     strip.position.z = -.009 + (1 - fill) * len * .135;
-    rotor.rotation.z = t * (low ? 3.6 : .7) + fill * Math.PI * 2 + drop * 4;
-    core.scale.setScalar(.7 + .25 * fill + .08 * Math.sin(t * 5) + drop * .25);
-    light.color.copy(low ? warning : tint);
+    rotor.rotation.z = t * (low ? 3.6 : .7) + fill * Math.PI * 2 + drop * 4 + 5.4 * scan;
+    core.scale.setScalar(.7 + .25 * fill + .08 * Math.sin(t * 5) + drop * .25 + .38 * scan);
+    light.color.copy(low ? warning : tint).multiplyScalar(1 + scan * .87);
     const label = active ? "ON" : id === 5 && !progress ? "100%" : String(value).padStart(2, "0");
     const n = Math.round(fill * 12);
     const key = label + "/" + n + "/" + low;
@@ -306,17 +341,17 @@ export function dress(o, id, w, end, len, close) {
     const c = screen.image.getContext("2d");
     c.fillStyle = "#07101b";
     c.fillRect(0, 0, 256, 128);
-    const ink = "#" + light.color.getHexString();
-    c.fillStyle = low ? ink : "#e8fbff";
+    const accent = "#" + (low ? warning : tint).getHexString();
+    c.fillStyle = low ? accent : "#e8fbff";
     c.font = "900 100px monospace";
     c.fillText(label, 13, 81, 163);
-    c.fillStyle = ink;
+    c.fillStyle = accent;
     c.font = "bold 29px monospace";
     c.fillText(id === 5 ? "HEX" : name.slice(0, 3), 192, 40);
     const mode = id === 5 ? active ? "ACT" : fill === 1 ? "MAX" : "CD" : "PWR";
     c.fillText(progress || id === 5 ? mode : "/" + gear[id][3], 192, 77);
     for (let i = 0; i < 12; i++) {
-      c.fillStyle = i < n ? ink : "#21364a";
+      c.fillStyle = i < n ? accent : "#21364a";
       c.fillRect(9 + i * 20, 94, 16, 24);
     }
     screen.needsUpdate = true;

@@ -40,6 +40,22 @@ function accent(
   source.connect(filter).connect(envelope).connect(output);
   source.start(start, 0, duration);
 }
+// Short foley on the effects bus. The mechanism and its latch sound only
+// when their frames are reached, so an interrupted check cannot play later.
+export function handling(id: number, cue: number) {
+  if (!ctx || ctx.state !== "running" || document.hidden || !opts.master || !opts.fx) return;
+  const output = ctx.createGain(), pan = ctx.createStereoPanner();
+  const now = ctx.currentTime, release = cue === 3;
+  const cloth = cue === 1 || cue === 4;
+  pan.pan.value = cue === 4 ? .26 : -.2;
+  output.gain.value = opts.master * opts.fx * (cloth ? .16 : release ? .45 : .34);
+  output.connect(pan).connect(ctx.destination);
+  accent(output, now, cloth ? .12 : release ? .058 : .09, !release);
+  if (cloth) return;
+  const resonance = [391, 628, 485, 214, 736, 321][id];
+  tone(resonance * (release ? .66 : 1), release ? .072 : .043, .055, -.2);
+  if (release) accent(output, now + .025, .032, false);
+}
 export function silence() {
   finishUntil = 0;
   if (!bus) return;

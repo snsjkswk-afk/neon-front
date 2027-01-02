@@ -70,6 +70,16 @@ function sleeve(skin: number, support: boolean) {
 }
 
 type Point = [number, number, number];
+// Thumb targets in receiver space. The rifle follows its charging shoe;
+// the other grips brace the shroud, scope, drum, trigger guard or emitter.
+const checks = [
+  [-.232, .062, -.116, -1.1],
+  [-.19, -.008, -.216, -.57],
+  [-.159, .13, -.153, -1.34],
+  [-.212, -.069, -.25, -.74],
+  [-.151, -.103, -.038, -.62],
+  [-.166, -.112, .016, -.34],
+];
 function glove(support: boolean, compact: boolean) {
   const key = support ? compact ? "brace" : "support" : "trigger";
   const saved = hands.get(key);
@@ -132,15 +142,33 @@ export function fitArms(parent: T.Group, id: number, w: number, len: number, gri
     else hand.position.set(-w - .079, drum ? -.125 : -.091, -len * .32);
     parent.add(hand);
     const wrist = group(parent);
-    wrist.position.set(s * .022, -.062, .049).add(hand.position);
-    return { wrist, support, elbow: new T.Vector3(s * .46, -.68, -.24) };
+    const offset = new T.Vector3(s * .022, -.062, .049);
+    wrist.position.copy(offset).add(hand.position);
+    return { wrist, hand, offset, home: hand.position.clone(), support,
+      elbow: new T.Vector3(s * .46, -.68, -.24) };
   });
   let lastSkin = -1;
-  parent.userData.poseArms = (requested: number) => {
+  const [x, y, z, angle] = checks[id];
+  const target = new T.Vector3(x, y, z);
+  parent.userData.poseArms = (requested: number, reach = 0, travel = 0) => {
     const skin = requested === 1 || requested === 2 ? requested : 0;
     inverse.copy(parent.matrix).invert();
-    for (const { wrist, support, elbow } of arms) {
+    for (const { wrist, hand, home, offset, support, elbow } of arms) {
       if (skin !== lastSkin) wrist.clear().add(sleeve(skin, support).clone());
+      if (support) {
+        // Swing clear of the handguard before rotating the palm upright.
+        hand.position.lerpVectors(home, target, reach);
+        hand.position.x -= .32 * reach * (1 - reach);
+        hand.rotation.z = angle * reach;
+        if (id === 0) hand.position.z += .106 * travel;
+        if (id === 1) hand.position.z -= .048 * travel;
+        if (id === 2) {
+          hand.position.y += .044 * travel;
+          hand.rotation.z += .45 * travel;
+        }
+        if (drum) hand.position.z -= .034 * travel;
+        wrist.position.copy(offset).applyQuaternion(hand.quaternion).add(hand.position);
+      }
       along.copy(elbow).applyMatrix4(inverse).sub(wrist.position).normalize();
       normal.setFromMatrixPosition(inverse).sub(wrist.position);
       across.crossVectors(normal, along);

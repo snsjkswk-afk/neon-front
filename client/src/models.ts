@@ -1,5 +1,5 @@
 import { dress } from "./atelier.ts";
-import { hardware, tube } from "./weaponParts.ts";
+import { hardware, tube, mechanism } from "./weaponParts.ts";
 import * as T from "three";
 import { gear } from "../../shared/world.ts";
 import { bake, box, forged } from "./modelParts.ts";
@@ -18,9 +18,11 @@ export function device(id: number, close: boolean | "preview" = false) {
     len = [0.68, 0.5, 0.81, 0.54, 0.35, 0.29][id],
     end = len * 0.38,
     w = [0.083, 0.071, 0.065, 0.108, 0.06, 0.07][id];
+  const moving = close === true ? new T.Group() : o;
+  let owner = o;
   const b = (color, x, y, z, width, h, d, on = false) =>
     box(
-      o,
+      owner,
       color,
       x,
       y,
@@ -39,7 +41,7 @@ export function device(id: number, close: boolean | "preview" = false) {
         : new T.MeshStandardMaterial({ color }),
     );
     m.position.set(0, y, z);
-    o.add(m);
+    owner.add(m);
     return m;
   }
   b(black, 0, 0, -len * 0.06, w * 1.88, 0.152, len * 0.84);
@@ -79,9 +81,11 @@ export function device(id: number, close: boolean | "preview" = false) {
     b(c, 0, 0.114, 0.06, 0.012, 0.022, 0.012, true);
   } else if (id === 1) {
     for (const s of [-1, 1]) {
+      owner = moving;
       b(shell, s * 0.096, 0.021, -0.195, 0.047, 0.103, 0.32).rotation.y =
         -s * 0.09;
       b(c, s * 0.087, 0.074, -0.21, 0.016, 0.01, 0.296, true);
+      owner = o;
       b(black, s * 0.071, 0.106, 0.03, 0.026, 0.093, 0.18).rotation.z =
         -s * 0.45;
     }
@@ -95,6 +99,7 @@ export function device(id: number, close: boolean | "preview" = false) {
     for (let i = 0; i < 4; i++)
       ring(-0.34 - i * 0.055, 0.072, 0.009, i % 2 ? steel : c, i % 2 === 0);
   } else if (id === 3) {
+    owner = moving;
     for (let i = 0; i < 6; i++) {
       const a = (i * Math.PI) / 3;
       b(
@@ -111,11 +116,13 @@ export function device(id: number, close: boolean | "preview" = false) {
     ring(-0.11, 0.144, 0.007, c, true);
     ring(-0.3, 0.122, 0.021, steel);
   } else if (id === 4) {
+    owner = moving;
     b(shell, 0, 0.092, -0.015, 0.102, 0.04, 0.28);
     b(black, 0, 0.12, 0.073, 0.09, 0.023, 0.044);
     for (const s of [-1, 1])
       b(c, s * 0.034, 0.13, 0.094, 0.016, 0.018, 0.012, true);
   } else {
+    owner = moving;
     ring(-0.132, 0.163, 0.024, steel);
     ring(-0.11, 0.157, 0.008, c, true);
     for (let i = 0; i < 6; i++) {
@@ -131,6 +138,7 @@ export function device(id: number, close: boolean | "preview" = false) {
       ).rotation.z = a;
     }
   }
+  owner = o;
   // Seat the forward rings on a continuous barrel even on the world models.
   if (id !== 5) {
     const front = [-0.49, -0.382, -0.605, -0.37, -0.232][id];
@@ -158,7 +166,7 @@ export function device(id: number, close: boolean | "preview" = false) {
     }
   }
   if (close) {
-    hardware(o, id, w, len, end, shell, c);
+    hardware(o, id, w, len, end, shell, c, moving);
     // Chamfered housing around the live ammunition display.
     for (const s of [-1, 1]) {
       b(dark, s * w, 0.003, end + 0.021, 0.027, 0.13, 0.039);
@@ -228,6 +236,11 @@ export function device(id: number, close: boolean | "preview" = false) {
         ).rotation.x = -0.34;
     }
     if (id === 0) {
+      if (close === true) {
+        b(dark, -.119, .078, -.105, .035, .044, .225);
+        b(black, -.138, .078, -.105, .004, .022, .196);
+        b(c, -.141, .078, -.105, .004, .006, .177, true);
+      }
       for (const s of [-1, 1]) {
         forged(
           "rail",
@@ -293,6 +306,7 @@ export function device(id: number, close: boolean | "preview" = false) {
     }
   }
   bake(o);
+  if (close === true) mechanism(o, moving, id, c);
   if (close) dress(o, id, w, end, len, close);
   return o;
 }

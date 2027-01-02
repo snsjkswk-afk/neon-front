@@ -6,6 +6,8 @@ import { harbor } from "./harbor";
 import { beaconDisplay } from "./beacons";
 import { batchPlayers, tracers } from "./combatDraw";
 import { WeaponMotion } from "./gunfeel";
+import { Inspection } from "./inspection";
+import { handling } from "./audio";
 import {
   layout,
   gear,
@@ -92,7 +94,9 @@ function weapon(i: number) {
   return (hand[i] = g);
 }
 const recoil = new WeaponMotion();
+export const inspection = new Inspection();
 export function kick(id: number) {
+  inspection.reset();
   recoil.fire(id);
 }
 
@@ -372,6 +376,7 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
   const home = !me || r?.phase === "lobby";
   muzzle.visible = false;
   if (home || me.dead) recoil.id = -1;
+  if (home) inspection.reset();
   for (let [id, a] of actors)
     if (
       home ||
@@ -524,27 +529,17 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
       viewModel.clear();
       viewModel.add(m);
     }
-    if (
-      last !== id ||
-      zoom ||
-      me.reload ||
-      u.fire ||
-      me.dead ||
-      recoil.id === id ||
-      u.run
-    )
-      me.inspect = 0;
-    const phase = me.inspect
-      ? Math.min(1, (t - me.inspect) / [2.1, 1.85, 2.5, 2.25, 1.6, 2.4][id])
-      : 0;
-    const inspect = Math.sin(phase * Math.PI) ** 2;
     if (last !== id) {
       last = id;
       swap = 0.28;
     }
-    swap = Math.max(0, swap - dt);
+    swap = u.fire || zoom || recoil.id === id ? 0 : Math.max(0, swap - dt);
     const moving = me.ground && (u.f || u.r);
     const rushing = me.dashWait > dashCooldown - dashTicks;
+    inspection.update(t, id, !!(zoom || me.dead || me.reload || me.slide ||
+      u.reload || u.fire || u.run || rushing ||
+      (u.slot != null && me.slot !== u.slot)), opts.bob);
+    if (inspection.cue) handling(id, inspection.cue);
     aim = T.MathUtils.damp(aim, zoom ? 1 : 0, 23, dt);
     recoil.update(id, dt, aim, opts.bob);
     const gap = Math.round((id === 3 ? 10 : 6) + recoil.gap +
@@ -589,37 +584,46 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
       level,
       drop,
       id === 5 && !!me.shield,
+      inspection,
+      me.kills ?? 0,
     );
+    m.userData.mechanism(inspection, recoil.back);
     const rhythm = [1, 1.28, 0.78, 0.93, 1.45, 0.65][id];
     const breath = opts.bob ? 0.004 * Math.sin(t * 2.9 * rhythm) : 0;
     const lowered = u.run && moving && !zoom && !u.fire && recoil.id < 0;
     sprint = T.MathUtils.damp(sprint, lowered ? 0.095 * rhythm : 0, lowered ? 16 : 36, dt);
+    // The holster is on the right hip. The compact sidearm turns inward
+    // while the larger weapons rock outward and settle against the shoulder.
+    const draw = opts.bob && !u.fire && recoil.id < 0 && !zoom ? swap / .28 : 0;
+    const cant = draw * (id === 4 ? -.47 : id === 5 ? .49 : .25);
     m.position.set(
-      (0.243 + sway) * (1 - aim) - inspect * 0.21,
+      (0.243 + sway) * (1 - aim) + inspection.x + draw * .056,
       -0.186 +
         breath + recoil.pitch * 0.095 -
         sprint +
-        inspect * 0.106 +
+        inspection.y +
         aim * (id === 0 ? 0.065 : id === 5 ? 0 : 0.033) -
         drop * 0.095 -
         swap +
         sway * (1 - aim) -
         (rushing ? 0.05 : 0),
-      -0.757 - inspect * 0.062 - aim * 0.015 + recoil.back,
+      -0.757 + inspection.z - aim * 0.015 + recoil.back
+        - inspection.lift * Math.max(0, .99 / lens.aspect - .92) * .48,
     );
     m.scale.setScalar(0.82 + 0.003 * (me.charge || 0));
     m.rotation.set(
       recoil.pitch - drop * 0.44 + 0.038 * (1 - aim),
       0.275 * (1 - aim) +
         drop * [0.41, -0.23, 0.27, 0.62, 0.32, -0.51][id] +
-        inspect * [1.04, 1.18, 0.94, 1.24, 1.14, 0.73][id],
+        inspection.yaw,
       sprint * 3 + recoil.roll +
         drop * (0.52 + id * 0.105) -
         sway * 1.4 +
-        inspect * (phase - 0.5) * [1.9, -2.3, 1.4, 2.2, -1.9, 3.8][id],
+        inspection.roll + cant,
     );
+    if (inspection.tilt) m.rotateOnWorldAxis(axis, inspection.tilt);
     m.updateMatrix();
-    m.userData.poseArms(me.skin ?? opts.skin);
+    m.userData.poseArms(me.skin ?? opts.skin, inspection.reach, inspection.travel);
     if (m.visible && recoil.glow > 0) {
       m.localToWorld(muzzle.position.set(0, 0, m.userData.muzzleZ - 0.025));
       muzzle.scale.setScalar(recoil.glow * 2);

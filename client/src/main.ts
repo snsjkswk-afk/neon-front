@@ -16,7 +16,7 @@ import {
 import { drawPortRadar } from "./portRadar";
 import { districtName, escortZ } from "../../shared/sunset.ts";
 import { characterNames } from "./nameplates";
-import { adapt, render, flash, burst, resize, renderer, mouse, kick, prepareGame } from "./render";
+import { adapt, render, flash, burst, resize, renderer, mouse, kick, prepareGame, inspection } from "./render";
 import { menuPreparation } from "./preparation";
 import { TriggerFeedback } from "./gunfeel";
 import { preview } from "./preview";
@@ -305,6 +305,7 @@ const tell = (m) => {
   awardTimer = setTimeout(() => (award = ""), 1250);
 };
 function stop() {
+  inspection.reset();
   pending.clear();
   stats = false;
   show("board", false);
@@ -364,7 +365,9 @@ function pause() {
   popup(
     "pause",
     "战局进行中",
-    "<p>联网比赛将继续计时。WASD 移动，Q 地面冲刺，F 检视装备，V 队伍集合，左键发射，右键聚焦，R 充能，1–3 切换，Tab 排名，Enter 聊天。4 秒未受伤后自动恢复生命。</p>" +
+    "<p>联网比赛将继续计时。WASD 移动，Q 地面冲刺，" +
+    physical("KeyF").replace(/^(Digit|Key)/, "") +
+    " 检视装备，按住查看本局淘汰数，再按收回。V 队伍集合，左键发射，右键聚焦，R 充能，1–3 切换，Tab 排名，Enter 聊天。4 秒未受伤后自动恢复生命。</p>" +
       actions(
         button("resume", "继续游戏", "primary"),
         button("copy", "邀请好友"),
@@ -1161,6 +1164,7 @@ document.onmousemove = (e) => {
 document.oncontextmenu = (e) => e.preventDefault();
 document.onmousedown = (e) => {
   if (playable() && document.pointerLockElement) {
+    if (!e.button || e.button === 2) inspection.reset();
     if (!e.button && !u.fire && socket.connected && frame?.t >= 0 && me && !me.dead) {
       read();
       u.fire = true;
@@ -1252,8 +1256,10 @@ document.onkeydown = (e) => {
   }
   if (k === "Space" || k.startsWith("Control") || e.ctrlKey) e.preventDefault();
   if (k.startsWith("Digit") && "123".includes(k[5])) u.slot = +k[5] - 1;
-  if (k === "KeyF" && !e.repeat && document.pointerLockElement && !me.dead)
-    me.inspect = performance.now() / 1000;
+  if (k === "KeyF" && !e.repeat && document.pointerLockElement && me && !me.dead)
+    inspection.toggle([me.kit, 4, 5][me.slot], performance.now() / 1000, true);
+  if (k === "KeyR" || k === "KeyQ" || k === "ShiftLeft" || u.slot !== me?.slot)
+    inspection.reset();
   if (
     k === "KeyV" &&
     !e.repeat &&
@@ -1298,6 +1304,7 @@ document.onkeydown = (e) => {
   }
 };
 document.onkeyup = (e) => {
+  if (logical(e.code) === "KeyF") inspection.release(performance.now() / 1000);
   pending.delete(logical(e.code));
   if (logical(e.code) === "Tab") {
     stats = false;
