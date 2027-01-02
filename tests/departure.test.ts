@@ -26,7 +26,13 @@ test("天际都市 / 对侧巡逻目标不会让队友折回出生点正前方",
 });
 
 for (const map of ["日落", "深夜", "天际都市", "极地基地"]) {
-  test(map + " / TDM allies clear both bunker exits and yield the centre", () => {
+  test(map + " / TDM allies clear both bunker exits and yield the centre", (t) => {
+    // Seed 60 sent a night patrol back through (-24, 0) on tick 37.
+    let seed = 60;
+    t.mock.method(Math, "random", () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    });
     for (const team of [0, 1]) {
       const r = {
         mode: "TDM",
@@ -47,7 +53,8 @@ for (const map of ["日落", "深夜", "天际都市", "极地基地"]) {
       for (let tick = 0; tick < 40; tick++) {
         step(r);
         for (const q of allies) {
-          if (Math.abs(q.x) < start) assert.ok(Math.abs(q.z) >= 0.8);
+          if (Math.abs(q.x) < start)
+            assert.ok(Math.abs(q.z) >= 0.8, `team ${team}, tick ${tick}: ${q.x}, ${q.z}`);
         }
       }
       assert.ok(allies.every((q) => Math.abs(q.x) < start - 1.7));

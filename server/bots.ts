@@ -238,7 +238,9 @@ export function think(r, p, beacon = null) {
       x = (Math.random() - 0.5) * 44;
       z = Math.random() * 20 - 13;
     }
-    const clearExit = r.map === "天际都市" && r.mode === "TDM" && p.safe > 0 && !order;
+    // All three grid maps share the same two bunker exits. An explicit
+    // rally order can still send a bot through the middle.
+    const clearExit = r.mode === "TDM" && p.safe > 0 && !order;
     p.path = port ? portRoute(p, x, z, y) : route(p, x, z, clearExit);
     p.stuck = 0;
   }
