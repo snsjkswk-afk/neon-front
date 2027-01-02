@@ -24,9 +24,18 @@ export function chime(streak: number, bright: boolean) {
   ) {
     notes.push({ from, to, delay, length, gain, pan, type });
   }
-  add(190, bright ? 74 : 44, 0, 0.21, bright ? 0.29 : 0.43);
-  add(2600, 720, 0, 0.045, 0.09, 0, "triangle");
-  add(root, root, 0.012, 0.36, 0.22, 0, bright ? "sine" : "triangle");
+  if (bright) {
+    add(190, 74, 0, 0.21, 0.29);
+    add(2600, 720, 0, 0.045, 0.09, 0, "triangle");
+  } else {
+    // Centered, descending shot body followed by a distinct two-part latch.
+    const body = 204 + (tier - 1) * 16;
+    add(body, 52, 0, 0.155, 0.36);
+    add(body * 3.8, body * 0.8, 0, 0.062, 0.14, 0, "triangle");
+    add(body * 6, body * 2, 0.054, 0.033, 0.09, 0, "triangle");
+    add(body * 4, body, 0.082, 0.042, 0.065, 0, "triangle");
+  }
+  add(root, root, 0.012, bright ? 0.36 : 0.23, bright ? 0.22 : 0.14, 0, bright ? "sine" : "triangle");
   add(root * 2.012, root * 2, 0.016, 0.25, 0.095, -0.28);
   add(root * 3.06, root * 3, 0.02, 0.19, bright ? 0.1 : 0.055, 0.28);
   if (tier <= 3) {

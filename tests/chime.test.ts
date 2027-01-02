@@ -2,6 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { chime } from "../client/src/chime.ts";
 
+test("heavy confirmations keep the shot impact and two mechanical clicks", () => {
+  for (let tier = 1; tier <= 5; tier++) {
+    const notes = chime(tier, false);
+    assert.ok(notes.some(n => !n.delay && !n.pan && n.from > 200 && n.to === 52));
+    const clicks = notes.filter(n => n.type === "triangle" && !n.pan &&
+      n.delay >= 0.05 && n.delay < 0.1 && n.from > n.to && n.length < 0.05);
+    assert.equal(clicks.length, 2);
+  }
+});
+
 test("four sweeps upward and five lands a second bass hit with a wide chord", () => {
   for (const bright of [true, false]) {
     assert.ok(chime(4, bright).some((n) => n.to > n.from * 2));

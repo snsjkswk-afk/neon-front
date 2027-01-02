@@ -54,6 +54,8 @@ export function elimination(streak: number) {
   output.gain.value = opts.master * opts.feedback;
   output.connect(ctx.destination);
   const now = ctx.currentTime;
+  // Same filtered crack as a local shot, with a shorter release.
+  if (opts.timbre !== 1) accent(output, now, 0.052, false);
   if (streak >= 4) {
     const landing = streak === 4 ? 0.215 : 0.244;
     accent(output, now, landing, true);
