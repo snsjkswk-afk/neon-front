@@ -7,6 +7,7 @@ import { staged } from "./preparation";
 import { box, group, bake } from "./models";
 import { landmark, dockLights } from "./landmarks";
 import { structure, scenery, deck } from "./structures";
+import { districtLight, shopWindows } from "./districtGlow";
 export function sign(
   parent,
   text,
@@ -576,7 +577,9 @@ export function harbor(scene, renderer, compile, qualityLevel) {
       }
     }
     bake(map);
-    return { map, vehicle };
+    if (city) shopWindows(map, layout(name));
+    const illuminate = districtLight(renderer, map, layout(name), city || dock);
+    return { map, vehicle, illuminate };
   }
   const launchers = [];
   for (const [x, z] of pads) {
@@ -674,6 +677,7 @@ export function harbor(scene, renderer, compile, qualityLevel) {
     for (const [k, d] of districts) d.map.visible = k === id && !home;
     const active = districts.get(id);
     if (port) active.detail.update(cam, quality, t);
+    else if (!home) active.illuminate(quality, t);
     active?.vehicle.position.set(
       city ? ((t * 9) % 112) - 56 : ((t * 6) % 164) - 104,
       city ? 8.04 : 1.25,

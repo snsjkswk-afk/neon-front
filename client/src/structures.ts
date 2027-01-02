@@ -90,8 +90,30 @@ export function deck(map, blocks: Block[], city: boolean, ice: boolean, dock: bo
       c.fillRect(x - w / 2, z - d / 2, w, d);
     }
     if (k === "canopy" && x) {
-      c.fillStyle = "#69849c";
+      c.fillStyle = "#425c76";
       c.fillRect(x - w / 2, -6.5, w, 13);
+      for (const s of [-1, 1]) {
+        c.fillStyle = "#192f47";
+        c.fillRect(x-w/2, s*1.85-.19, w, .38);
+        c.fillStyle = "#80b0c3";
+        for(let i=0;i<84;i++) c.fillRect(x-w/2+.154*i,s*1.85-.155,.078,.31);
+        c.fillStyle = "#ddf6ff";
+        c.fillRect(x-w/2,s*1.57,w,.045);
+        c.save();
+        c.translate(x + s*5.82,0);
+        c.rotate(s*Math.PI/2);
+        c.fillStyle = "#14283a";
+        c.fillRect(-1.56,-.38,3.12,.76);
+        c.fillStyle = "#ffad47";
+        for (let i=-5;i<=5;i++){
+          c.save();
+          c.translate(i*.265,0);
+          c.transform(1, 0, i < 0 ? .4 : -.4, 1, 0, 0);
+          c.fillRect(-.07,-.27,.14,.54);
+          c.restore();
+        }
+        c.restore();
+      }
       for (let i = -6; i <= 6; i++) {
         c.fillStyle = "#3e586e";
         c.fillRect(x + i, -6.5, 0.055, 13);
@@ -103,34 +125,42 @@ export function deck(map, blocks: Block[], city: boolean, ice: boolean, dock: bo
     }
     if (b.y - b.h / 2 > 0.01 || b.y <= 0 || k === "step") continue;
     c.save();
-    // Project a soft diagonal shadow from the sun, even without shadow maps.
-    const dx = -0.53 * b.h,
-      dz = 0.69 * b.h;
-    c.fillStyle = "#07112860";
-    c.beginPath();
-    for (const [a, b] of [
-      [-w / 2, -d / 2],
-      [w / 2, -d / 2],
-      [w / 2, d / 2],
-      [w / 2 + dx, d / 2 + dz],
-      [-w / 2 + dx, d / 2 + dz],
-      [-w / 2 + dx, -d / 2 + dz],
-    ])
-      c.lineTo(x + a, z + b);
-    c.closePath();
-    c.fill();
+    // Directional shade now comes from the actual meshes. Keep only contact.
     c.shadowColor = "#020e22ee";
     c.shadowBlur = 27;
     c.fillStyle = "#101f3377";
     c.fillRect(x - w / 2, z - d / 2, w, d);
     c.restore();
-    if (k === "store") {
-      const glow = c.createRadialGradient(x, z, 1, x, z, 7);
-      glow.addColorStop(0, x * z > 0 ? "#f1479cd9" : "#42d6fbd9");
-      glow.addColorStop(1, "#4b69ae00");
-      c.fillStyle = glow;
-      c.fillRect(x - 7, z - 7, 14, 14);
+  }
+  // Directional lettering and tyre wear stay on the original floor texture.
+  for (const s of [-1, 1]) {
+    c.save();
+    c.rotate(s * Math.PI / 2);
+    if (ice) {
+      c.fillStyle = "#b4e0f3ae";
+      c.textAlign = "center";
+      c.font = "bold 0.65px Arial";
+      c.fillText(s > 0 ? "LAB  01" : "LAB  02", 0, 11.4, 2.55);
+      // Snowcat treads taper away at the airlocks.
+      for (let i = 0; i < 33; i++) {
+        c.fillStyle = "rgba(44,86,121," + (0.17 + 0.07*Math.sin(i*3)) + ")";
+        c.fillRect(0.79 + .12*Math.sin(i*.24), .23*i, .34, .081);
+        c.fillStyle = "#ffffff80";
+        c.fillRect(0.79 + .12*Math.sin(i*.24), .23*i+.085, .34, .04);
+      }
+    } else {
+      c.fillStyle = city ? "#dbcfff99" : "#e4ba75c9";
+      c.font = "bold 0.57px Arial";
+      c.textAlign = "center";
+      c.fillText(city ? "M  /  02" : dock ? "DRY  DOCK" : "CARGO", 0, city ? 19.4 : 9.9, 2.5);
+      for (let i = 0; i < 32; i++) {
+        const v = i*.42+5.6;
+        c.fillStyle = "#040c1c33";
+        c.fillRect(1.07, v, .24, .34);
+        c.fillRect(-1.31, v, .24, .34);
+      }
     }
+    c.restore();
   }
   for (const s of [-1, 1]) {
     c.save();
@@ -303,6 +333,33 @@ export function structure(map, b: Block, city: boolean, ice: boolean, sign) {
     band(steel, y, h, 0);
     band(snow, y + 0.18, 0.18, 0.12);
     band(gold, y - 0.12, 0.065, 0.13, true);
+    if (x) for (const side of [-1, 1]) {
+      const door = x + side * 6;
+      // Fit the jambs to the existing panels, clear of the door opening.
+      for (const j of [-1,1]) {
+        const post = j * 2.44;
+        box(map, ink, door, 2.08, post, 1.04, 4.16, .36);
+        box(map, steel, door, 1.88, post, 1.09, 2.54, .26);
+        box(map, gold, door, 2.63, post, 1.125, 1.14, .18, true);
+        for (const level of [.36,.54,.72,3.41,3.59])
+          box(map, gold, door, level, post, 1.08, .071, .38);
+        // Recessed service vents above each side of the airlock.
+        box(map, ink, door, 3.02, j*4.32, .94, .95, 1.06);
+        for (let i = -2; i <= 2; i++)
+          box(map, steel, door, 3.02 + i*.15, j*4.32, .98, .057, .89);
+        for (let i = -1; i <= 1; i++)
+          box(map, i ? steel : aqua, door, 1.7, j*3.16 + i*.19,
+            .98, .29, .093, !i).rotation.x = -.41;
+      }
+      const pipe = drum(map, x, 3.86, side * 1.94, .12, 12.9, side < 0 ? gold : steel);
+      pipe.rotation.z = Math.PI/2;
+      for (let i = -2; i <= 2; i++)
+        box(map, ink, x+i*2.73, 3.95, side*1.94, .12, .48, .32);
+      box(map, ink, door, 4.37, 0, 1.09, .51, 4.92);
+      box(map, aqua, door, 4.12, 0, 1.12, .064, 3.93, true);
+      sign(map, x < 0 ? "01   /   CRYO LAB" : "02   /   FUSION LAB",
+        door + side*.56, 4.39, 0, 3.78, .42, side * Math.PI/2, "#c5faff", "#10263f");
+    }
     for (let j = -1; j <= 1; j++) {
       box(map, ink, x + j * w * 0.29, y - h / 2, z, 0.65, 0.11, d);
       box(

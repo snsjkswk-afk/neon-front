@@ -34,6 +34,7 @@ import { neighbourhood, stores } from "./portLandmarks";
 import { waterfrontLife } from "./waterfront";
 import { streetFaces } from "./portFaces";
 import { portLight } from "./portLight";
+import { halos } from "./districtGlow";
 import { obscured } from "./portSight";
 function villa(o, b, detail) {
   const { x, z, w, h, d, k } = b;
@@ -399,6 +400,34 @@ function* paintFloor(texture: T.CanvasTexture) {
         c.restore();
       }
     }
+    // Oblique stained-glass spill from the chapel's two banks of windows.
+    // Paint it once, leaving the centre runner and the exits clear.
+    for (const side of [-1, 1]) {
+      for (const z of [-15.6, -21.9, -24.7]) {
+        c.save();
+        c.translate(side * 5.96, z);
+        c.transform(-side, -0.48, 0, 1, 0, 0);
+        const patch = c.createLinearGradient(0, 0, 3.95, 0);
+        patch.addColorStop(0, "#fff6b900");
+        patch.addColorStop(.52, "#ffdc6e70");
+        patch.addColorStop(1, "#ffd56800");
+        c.fillStyle = patch;
+        c.fillRect(0, -1.16, 3.95, 2.32);
+        for (let j = 0; j < 8; j++) {
+          c.fillStyle = ["#ffca56b0", "#e25e3fa8", "#2abad1aa"][(j+1)%3];
+          c.fillRect(.45 + j*.42, -.77, .37, 1.54);
+        }
+        c.restore();
+      }
+    }
+    for (const s of [-1, 1]) for (const dx of [-4.45, 4.45]) {
+      const x = s * 17 + dx;
+      const warm = c.createRadialGradient(x, -4.24, 0, x, -4.24, 2.5);
+      warm.addColorStop(0, "#ffcf67d9");
+      warm.addColorStop(1, "#ffa54900");
+      c.fillStyle = warm;
+      c.fillRect(x-2.5, -4.75, 5, 3.05);
+    }
     // Ceramic inlays point straight through the gate from both courtyards.
     for (const side of [-1, 1]) {
       c.save();
@@ -649,6 +678,41 @@ function beacon(o) {
     box(o, stone, 11, 3.86, 26 + z * 3.02, 0.94, 0.14, 0.31);
   }
 }
+// Cables cross the street above playable head height. Attach the ends to
+// the existing stall frames, apartments, church and clock tower.
+function festival(o: T.Group, root: T.Group) {
+  const bulbs = [];
+  function line(x: number, start: number, end: number, height: number, sag: number) {
+    const steps = Math.ceil((end - start) / 0.83);
+    const dz = (end - start) / steps;
+    const level = (i: number) => height - 4 * sag * (i / steps) * (1 - i / steps);
+    for (let i = 0; i < steps; i++) {
+      const z = start + (i + 0.5) * dz;
+      const dy = level(i + 1) - level(i);
+      const y = (level(i) + level(i + 1)) / 2;
+      box(o, ink, x, y, z, 0.036, 0.036, Math.hypot(dy, dz) + 0.015)
+        .rotation.x = -Math.atan2(dy, dz);
+      if (i % 3 !== 1) {
+        const flag = tube(o, [teal, chalk, wine, brass][i % 4], x, y - 0.29, z,
+          0.047, 0.61, dz * 0.78, 0, 4);
+        flag.rotation.set(Math.PI - Math.atan2(dy, dz), 0, 0.17 * Math.sin(z));
+      } else {
+        tube(o, wood, x, y - 0.075, z, 0.065, 0.15, 0.065, 1, 5);
+        tube(o, 0xffedab, x, y - 0.21, z, 0.14, 0.18, 0.14, 0.64, 6, true);
+        bulbs.push({ x, y: y - 0.2, z, color: 0xffaf47, radius: 1.55 });
+      }
+    }
+  }
+  for (const s of [-1, 1]) {
+    const x = s * 20;
+    box(o, wood, x, 3.96, 4.94, 0.1, 2.85, 0.1);
+    line(x, -4.84, 4.94, 5.33, 0.88);
+    line(s * 2.14, -13.7, 4.28, 7.2, 1.42);
+    for (const j of [-1, 1])
+      bulbs.push({ x: s * 17 + j * 4.45, y: 2.37, z: -4.36, color: 0xffac52, radius: 2.55 });
+  }
+  halos(root, bulbs);
+}
 function fountain(o) {
   const ripple = new T.TorusGeometry(.14,.014,3,8);
   tube(o, stone, -4.8, 0.54, 4.85, 4.05, 1.08, 4.05, 1, 8);
@@ -775,12 +839,19 @@ export function* buildPort(root, sign, renderer, compile, quality) {
   // canvas to the first street draw stalls the next program query.
   renderer.initTexture(paving);
   yield;
+  // The paving already closes the slab. A second top face can bleed through
+  // the 84 m wide tiles on low precision depth buffers at grazing angles.
+  const foundation = new T.BoxGeometry();
+  foundation.setIndex(Array.from(foundation.index!.array).filter(
+    i => foundation.attributes.normal.getY(i) < 0.5,
+  ));
   for (const b of sunset) {
     yield;
     const { k, x, y, z, w, h, d } = b;
     if (k === "slab" || k === "cellar") {
-      box(o, stone, x, y, z, w, h, d);
+      const slab = box(o, stone, x, y, z, w, h, d);
       if (y + h / 2 > -0.01) {
+        slab.geometry = foundation;
         const plane = new T.PlaneGeometry(w, d);
         plane.rotateX(-pi / 2);
         const uv = plane.attributes.uv,
@@ -1049,6 +1120,7 @@ export function* buildPort(root, sign, renderer, compile, quality) {
   yield;
   clock(o);
   fountain(o);
+  festival(o, root);
   yield;
   waterfront(o, detail);
   for (const s of [-1, 1]) {
@@ -1210,7 +1282,7 @@ export function* buildPort(root, sign, renderer, compile, quality) {
   const lod = yield* flatten(detail, detailRoot, lighting, daylight, masonry, compile, true);
   function update(cam, quality, t, prepare = false) {
     if (prepare) lighting.prepare();
-    else lighting.update();
+    else lighting.update(quality);
     const view = animate(t, quality, cam);
     if (!view) return;
     for (const panel of ground.children)
