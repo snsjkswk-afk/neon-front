@@ -46,6 +46,18 @@ try:
         p.mouse.click(500,300)
         p.wait_for_timeout(800)
         assert p.evaluate("!!document.pointerLockElement")
+        for key in ("c", "w", "Shift"):
+            p.keyboard.down(key)
+        p.mouse.down(button="right")
+        p.wait_for_timeout(450)
+        assert samples[-1]["low"] and samples[-1]["run"] and samples[-1]["f"] == 1
+        assert p.evaluate("!!document.pointerLockElement")
+        p.mouse.up(button="right")
+        for key in ("Shift", "w", "c"):
+            p.keyboard.up(key)
+        p.wait_for_timeout(400)
+        assert not samples[-1]["low"] and not samples[-1]["run"] and not samples[-1]["f"]
+        print("crouch, forward, sprint and right mouse held and released")
         def delta(moves):
             a,b = samples[-1]["a"],samples[-1]["b"]
             index = len(samples)
@@ -115,6 +127,15 @@ try:
         assert heights[-1] == 0 and sum(y > 1 and (i == 0 or heights[i-1] <= 1)
                                          for i,y in enumerate(heights)) == 2, heights
         print("holding jump still repeats on landing")
+        dialogs = []
+        def cancel_close(dialog):
+            dialogs.append(dialog.type)
+            dialog.dismiss()
+        p.on("dialog", cancel_close)
+        p.context.new_cdp_session(p).send("Page.close")
+        p.wait_for_timeout(400)
+        assert dialogs == ["beforeunload"] and not p.is_closed(), dialogs
+        print("accidental close cancelled")
         assert not errors, errors
         b.close()
 finally:

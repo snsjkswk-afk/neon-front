@@ -113,7 +113,14 @@ const controls = {
   Tab: "计分板",
 };
 opts.bindings ??= {};
-const physical = (k) => opts.bindings[k] || k;
+// Keep the saved action ID. Ctrl+W is reserved by desktop browsers.
+function crouchDefault() {
+  const used = new Set(Object.keys(controls).map(k => opts.bindings[k] || k));
+  return Array.from("CZXABCDEFGHIJKLMNOPQRSTUVWXYZ", c => "Key" + c)
+    .find(code => !used.has(code))!;
+}
+let crouchKey = crouchDefault();
+const physical = (k) => opts.bindings[k] || (k === "ControlLeft" ? crouchKey : k);
 const logical = (k) =>
   Object.keys(controls).find((code) => physical(code) === k) ??
   (k in controls ? "" : k);
@@ -134,6 +141,7 @@ function keys() {
         )
         .join("") +
       "</div>" +
+      "<small>推荐用 C 蹲伏。Ctrl + W 可能关闭网页。</small>" +
       actions(button("defaults", "恢复默认"), button("settings", "完成")),
   );
 }
@@ -793,6 +801,7 @@ document.addEventListener("click", async (e) => {
       break;
     case "defaults":
       opts.bindings = {};
+      crouchKey = "KeyC";
       binding = "";
       save();
       keys();
@@ -938,6 +947,7 @@ socket.on("room", (r) => {
   }
   if (r.phase === "end") result();
   if (r.phase === "play" && old !== "play") {
+    playedRound = !!document.pointerLockElement;
     silence();
     frame = null;
     call = null;
@@ -1104,11 +1114,20 @@ socket.on("fx", (a, id, rays, serial) => {
   }
 });
 const playable = () => room?.phase === "play" && !dialog && $("chat").hidden;
+// Chrome may unlock the pointer before it asks to close the tab.
+let playedRound = false;
+window.addEventListener("beforeunload", (event) => {
+  if (!playedRound || room?.phase !== "play") return;
+  stop();
+  event.preventDefault();
+  event.returnValue = true;
+});
 let lockTime = 0;
 window.addEventListener("focus", () => {
   lockTime = performance.now();
 });
 document.onpointerlockchange = () => {
+  if (document.pointerLockElement && playable()) playedRound = true;
   lockTime = performance.now();
   if (!document.pointerLockElement && playable()) pause();
 };

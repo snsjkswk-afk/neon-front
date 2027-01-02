@@ -52,7 +52,7 @@ Explore three maps and nine modes, call teammates to a rally point, or practice 
 - 想直接上手可在「模式选择」里进入「单人训练场」。五个静态目标会复活，训练限时十分钟，可以随时按 Esc 退出。训练不计入个人档案。
 - 在「装备仓库」选中六件装备中的任意一件，拖动画布旋转预览。前四件可设为主装备，另两件为固定随身装备。对局中按 F 检视，聚焦、奔跑和使用装备会中断检视。
 - 首页点「模式选择」，选择地图和模式后匹配同地图的公开对局，找不到时自动开局。和朋友玩可用「创建房间」，设置目标、时间和 AI 难度后邀请。限时挑战和训练场使用固定时长。
-- 在「游戏设置 → 按键」点一个动作，再按字母、数字、方向键、左 Shift、左 Ctrl、空格或 Tab。重复键自动互换。Esc 取消录入，按键页可恢复默认值。以下均为默认按键。
+- 在「游戏设置 → 按键」点一个动作，再按字母、数字、方向键、左 Shift、左 Ctrl、空格或 Tab。重复键自动互换。Esc 取消录入，按键页可恢复默认值。默认用 C 蹲伏，避免 Ctrl + W 关闭标签页。以下均为默认按键。
 - 在「档案」查看当前浏览器中的成长记录。每 300 XP 升一级，每天第 1 和第 3 场结算额外奖励 80 和 120 XP。等级 2、4 解锁紫晶、鎏金界面主题。日任务按本机日期刷新。清除站点数据会删除进度。
 
 ### 新模式
@@ -75,10 +75,10 @@ Explore three maps and nine modes, call teammates to a rally point, or practice 
 
 | 操作 | 按键 |
 | --- | --- |
-| 移动、奔跑、跳跃、蹲下 | WASD、左 Shift、空格、左 Ctrl |
+| 移动、奔跑、跳跃、蹲下 | WASD、左 Shift、空格、C |
 | 视角、发射、聚焦 | 移动鼠标、按住左键、按住右键 |
 | 主装备、SPARK、AEGIS | 1、2、3 |
-| 滑铲 | 按住左 Shift 向前跑起来，再按住左 Ctrl，松开结束 |
+| 滑铲 | 按住左 Shift 向前跑起来，再按住 C，松开结束 |
 | 翻越、弹射 | 朝低箱或车辆前进时近距离按空格。在薄荷绿圆环内按空格可高跳 |
 | 冲刺、检视装备 | Q（地面，冷却 4 秒）、F |
 | 充能、查看排名、聊天 | R、按住 Tab、Enter |
@@ -169,11 +169,11 @@ For remote play, deploy the Node.js server behind an HTTPS proxy that forwards W
 
 | Action | Default input |
 | --- | --- |
-| Move / sprint / jump / crouch | WASD / Left Shift / Space / Left Ctrl |
+| Move / sprint / jump / crouch | WASD / Left Shift / Space / C |
 | Look / fire / focus | Mouse / left click / right click |
 | Switch equipment / recharge | 1–3 / R |
 | Dash | Q while grounded |
-| Slide / vault | Hold Left Ctrl while sprinting forward / jump near low cover |
+| Slide / vault | Hold C while sprinting forward / jump near low cover |
 | Rally / inspect | V / F |
 | Scoreboard / chat / menu | Hold Tab / Enter / Esc |
 | Fullscreen / performance stats | F11 / F3 |
