@@ -19,7 +19,7 @@ try:
    p.on('websocket',lambda ws:ws.on('framereceived',lambda data:observe(i,data)))
    p.on('pageerror',lambda e:errors.append(str(e)))
    p.on('console',lambda m:errors.append(m.text[:250]) if m.type=='error' else None)
-   p.add_init_script("localStorage.nf=JSON.stringify({quality:0})")
+   p.add_init_script("localStorage.nf ??= JSON.stringify({quality:0})")
    p.goto('http://127.0.0.1:3132')
    p.wait_for_selector('#online:has-text("在线")',state='attached')
    return p
@@ -27,12 +27,23 @@ try:
   streak = os.getenv('NF_STREAK') == '1'
   a=page(0)
   assert a.locator('#keyArt').evaluate('e=>e.complete && e.naturalWidth>0')
+  click(a,'arena:-1')
+  assert a.inner_text('#arenaName')=='霓虹港湾 · 深夜'
+  click(a,'arena:1')
+  assert a.inner_text('#arenaName')=='日落港湾'
+  click(a,'arena:1')
+  a.reload()
+  a.wait_for_selector('#online:has-text("在线")',state='attached')
+  assert a.inner_text('#arenaName')=='天际都市'
+  click(a,'modes')
+  assert a.input_value('#quickmap')=='天际都市'
+  click(a,'close')
   for live in [True,False]:
    a.click('[data-act="scene"]')
    assert a.locator('#menu.live').count()==int(live)
   click(a,'create')
   # This fixed-aim duel requires an open centre lane. Sunset has spawn cover.
-  a.select_option('#map','天际都市')
+  assert a.input_value('#map')=='天际都市'
   a.select_option('#difficulty','-1');a.select_option('#goal','5' if streak else '1');click(a,'make')
   a.wait_for_selector('h2:has-text("房间")')
   code=a.locator('h2').inner_text()[-6:]

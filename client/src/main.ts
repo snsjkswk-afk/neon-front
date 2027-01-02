@@ -18,6 +18,7 @@ import { districtName, escortZ } from "../../shared/sunset.ts";
 import { characterNames } from "./nameplates";
 import { budget, render, flash, burst, resize, renderer, mouse, kick, prepareGame, inspection } from "./render";
 import { menuPreparation } from "./preparation";
+import { arenas } from "./lobby";
 import { TriggerFeedback } from "./gunfeel";
 import { preview } from "./preview";
 import { beaconHint } from "./beacons";
@@ -42,6 +43,7 @@ const opts = Object.assign(
     kit: 0,
     quality: 1,
     targetFPS: -1,
+    arena: 0,
     fov: 78,
     sens: 1,
     bob: true,
@@ -146,25 +148,21 @@ function keys() {
       actions(button("defaults", "恢复默认"), button("settings", "完成")),
   );
 }
-const embers = document.querySelector(".embers");
-for (let i = 0; i < 20; i++) {
-  const spark = document.createElement("i");
-  spark.style.left = (i * 37) % 97 + "%";
-  spark.style.animationDelay = -i * 0.35 + "s";
-  embers.append(spark);
-}
+if (!Number.isInteger(opts.arena) || !arenas[opts.arena]) opts.arena = 0;
 function lobbyScene() {
   const live = !!opts.liveScene;
   $("menu").classList.toggle("live", live);
-  $("sceneLabel").textContent = live ? "返回港湾插画　↗" : "查看 3D 角色　↗";
+  $("sceneLabel").textContent = live ? "查看近景" : "查看全身";
   $("sceneLabel").parentElement.setAttribute("aria-pressed", String(live));
+  $("arenaName").textContent = arenas[opts.arena].name;
+  $("arenaNo").textContent = "0" + (opts.arena + 1);
+  $("mapSteps").style.setProperty("--arena", opts.arena);
 }
 const save = () => {
   lobbyScene();
   localStorage.nf = JSON.stringify(opts);
-  $("skinNo").textContent = opts.skin + 1;
   $("heroName").textContent = characterNames[opts.skin];
-  $("kitName").textContent = " / " + gear[opts.kit][0];
+  $("kitName").textContent = gear[opts.kit][0];
 };
 $("name").value = opts.name;
 $("name").oninput = (e) => {
@@ -172,12 +170,6 @@ $("name").oninput = (e) => {
   save();
 };
 save();
-$("keyArt").onerror = () => {
-  opts.liveScene = true;
-  lobbyScene();
-  $("sceneLabel").parentElement.hidden = true;
-};
-if ($("keyArt").complete && !$("keyArt").naturalWidth) $("keyArt").onerror();
 resize(opts.quality, opts.targetFPS);
 let room: any,
   me: any,
@@ -634,16 +626,15 @@ document.addEventListener("click", async (e) => {
       saveCareer();
       profile();
       break;
+    case "arena":
+      opts.arena = (opts.arena + Number(val) + arenas.length) % arenas.length;
+      save();
+      break;
     case "modes":
       popup(
         "modes",
         "选择模式",
-        select("quickmap", "新建对局地图", [
-          ["日落", "日落港湾 · 海岸小镇"],
-          ["深夜", "霓虹港湾 · 深夜"],
-          ["天际都市", "天际都市"],
-          ["极地基地", "极地研究基地"],
-        ]) +
+        select("quickmap", "对局地图", arenas.map(a => [a.id, a.name])) +
           '<div class="modegrid">' +
           Object.entries(modes)
             .map(([k, n], i) =>
@@ -671,26 +662,22 @@ document.addEventListener("click", async (e) => {
           actions(close),
         true,
       );
+      $("quickmap").value = arenas[opts.arena].id;
       break;
     case "play":
       enter({ quick: true, mode: val, map: $("quickmap").value });
       break;
     case "hot":
-      enter({ quick: true, mode: "HOT" });
+      enter({ quick: true, mode: "HOT", map: arenas[opts.arena].id });
       break;
     case "quick":
-      enter({ quick: true });
+      enter({ quick: true, mode: "TDM", map: arenas[opts.arena].id });
       break;
     case "create":
       popup(
         "create",
         "创建房间",
-        select("map", "地图", [
-          ["日落", "日落港湾 · 海岸小镇"],
-          ["天际都市", "天际都市"],
-          ["极地基地", "极地研究基地"],
-          ["深夜", "深夜"],
-        ]) +
+        select("map", "地图", arenas.map(a => [a.id, a.name])) +
           select("mode", "比赛模式", Object.entries(modes)) +
           '<div id="funOptions" hidden>' +
           select("gravity", "娱乐重力", [
@@ -719,6 +706,7 @@ document.addEventListener("click", async (e) => {
           '<label>私人房间<input id="private" type="checkbox"></label>' +
           actions(close, button("make", "创建", "primary")),
       );
+      $("map").value = arenas[opts.arena].id;
       $("mode").onchange = () => {
         if ($("mode").value === "BEACON" && $("goal").value === "100") $("goal").value = "20";
         show("funOptions", $("mode").value === "FUN");
@@ -1624,6 +1612,7 @@ socket.io.on("open", () => {
   socket.io.engine.on("packet", (p) => (rx += bytes(p.data)));
   socket.io.engine.on("packetCreate", (p) => (tx += bytes(p.data)));
 });
+let lastLobby = -Infinity;
 let lastHUD = 0,
   last = 0,
   count = 0,
@@ -1676,8 +1665,12 @@ function loop(ms) {
   const showBattle = active || (room?.phase === "end" && playingFinalHit());
   // A room event can precede the first snapshot. Don't construct a lobby
   // avatar for the single frame between the two messages.
-  if ((room?.phase !== "play" || active) && ($("menu").hidden || opts.liveScene))
+  const menu = !$("menu").hidden;
+  if ((room?.phase !== "play" || active) &&
+      (!menu || (!document.hidden && ms - lastLobby >= (opts.quality ? 31 : 48)))) {
+    if (menu) lastLobby = ms;
     render(ms / 1000, dt, opts, room, frame, ps, showBattle ? me : null, u, zoom);
+  }
   count++;
   if (ms - mark > 1000) {
     const rate = 1000 / (ms - mark);

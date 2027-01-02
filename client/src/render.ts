@@ -9,6 +9,7 @@ import { WeaponMotion } from "./gunfeel";
 import { Inspection } from "./inspection";
 import { handling } from "./audio";
 import { FrameBudget } from "./frameBudget";
+import { lobby } from "./lobby";
 import {
   layout,
   gear,
@@ -31,6 +32,8 @@ const scene = new T.Scene(),
   cam = new T.PerspectiveCamera(70, 1, 0.045, 300);
 cam.rotation.order = "YXZ";
 const stage = harbor(scene, renderer, compileWorld, () => quality);
+const drawLobby = lobby(renderer, scene, cam, stage);
+let portReady = !window.requestIdleCallback;
 const displayBeacons = beaconDisplay(scene);
 const key = new T.DirectionalLight(0xcceaff, 1.45);
 key.position.set(-3, 12, 6);
@@ -189,6 +192,7 @@ export function* prepareGame(kit: number) {
     yield;
   }
   const shadow = yield* stage.preparePort(cam, quality);
+  portReady = true;
   for (const map of textures) {
     renderer.initTexture(map);
     yield;
@@ -380,7 +384,7 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
     }
   // Three still updates world matrices of hidden children. Keep unused
   // models cached off-scene, attaching them only on selection changes.
-  const selectedRig = home
+  const selectedRig = home && r
     ? (heroes[opts.skin] ??= pilot(0, opts.skin, true)).rig
     : undefined;
   if (selectedRig !== lobbyRig) {
@@ -391,6 +395,14 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
   const held = viewModel.children[0];
   if (held) held.visible = false;
   contact.count = 0;
+  if (home && !r) {
+    contact.visible = sparks.visible = false;
+    for (const pulse of shock) pulse.visible = false;
+    beams.update(1);
+    displayBeacons(null, 0, 0, t);
+    drawLobby(t, opts, mouse, portReady);
+    return;
+  }
   if (home) {
     const h = heroes[opts.skin];
     if (h.selected !== opts.kit) {
