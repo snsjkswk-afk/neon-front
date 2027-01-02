@@ -149,6 +149,7 @@ const contact = new T.InstancedMesh(
   }),
   16,
 );
+contact.instanceMatrix.setUsage(T.DynamicDrawUsage);
 contact.frustumCulled = false;
 scene.add(contact);
 const shadowMatrix = new T.Matrix4();
@@ -244,13 +245,14 @@ function actor(p, team) {
     key,
   };
 }
-// Shared models can also submit a full 16-player firefight in two material
-// batches on medium. Keep the regular meshes on the low preset.
+// Submit a full firefight in two material batches, including on low.
+// Drivers without multi-draw still render each mesh normally.
 const prepareBatch = renderer.extensions.has("WEBGL_multi_draw")
-  ? batchPlayers(scene, cam, actors, () => quality >= 1)
+  ? batchPlayers(scene, cam, actors, () => true)
   : undefined;
 const beams = tracers(scene);
 const endpoint = new T.Vector3();
+const origin = new T.Vector3();
 let part = 0;
 const sparks = new T.InstancedMesh(
   new T.BoxGeometry(0.065, 0.065, 0.065),
@@ -267,7 +269,12 @@ const particles = Array.from({ length: 300 }, () => ({
   shard: false,
   color: new T.Color(),
 }));
+// A packed list avoids scanning all 300 slots every idle frame. Overwriting
+// a live spark reuses its entry instead of submitting it twice.
+const live = new Uint16Array(particles.length);
+let alive = 0;
 sparks.instanceMatrix.setUsage(T.DynamicDrawUsage);
+sparks.instanceColor!.setUsage(T.DynamicDrawUsage);
 const axis = new T.Vector3(0, 0, 1);
 const heading = new T.Vector3();
 const shock = Array.from({ length: 10 }, () => {
@@ -277,6 +284,7 @@ const shock = Array.from({ length: 10 }, () => {
       transparent: true,
       depthWrite: false,
       side: T.DoubleSide,
+      forceSinglePass: true,
     }),
   );
   scene.add(m);
@@ -309,8 +317,9 @@ export function burst(x, y, z, c, count = 10, streak = 0) {
     }
   }
   for (let i = 0; i < count; i++) {
-    const j = part++ % 300,
+    const j = part++ % particles.length,
       { o, v } = particles[j];
+    if (particles[j].ttl <= 0) live[alive++] = j;
     o.position.set(x, y, z);
     v.set(
       Math.random() - 0.5,
@@ -328,7 +337,7 @@ export function burst(x, y, z, c, count = 10, streak = 0) {
 }
 export function flash(p, id, rays, self) {
   if (!self) p.flash = [0.09, 0.058, 0.15, 0.14, 0.08, 0.045][id];
-  const start = new T.Vector3(p.x, eye(p) - 0.3, p.z);
+  const start = origin.set(p.x, eye(p) - 0.3, p.z);
   if (self && rays.length) {
     if (hand[id]?.visible && viewModel.children[0] === hand[id]) {
       hand[id].localToWorld(start.set(0, 0, hand[id].userData.muzzleZ));
@@ -641,9 +650,11 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
     }
   beams.update(dt);
   let n = 0;
-  for (const particle of particles) {
+  for (let i = 0; i < alive; i++) {
+    const j = live[i], particle = particles[j];
     const { o, v, ttl } = particle;
-    if (ttl <= 0 || (particle.ttl -= dt) <= 0) continue;
+    if ((particle.ttl -= dt) <= 0) continue;
+    live[n] = j;
     v.y -= dt * 7;
     o.position.addScaledVector(v, dt);
     if (particle.shard) {
@@ -660,9 +671,13 @@ export function render(t, dt, opts, r, fr, ps, me, u, zoom) {
     sparks.setMatrixAt(n, o.matrix);
     sparks.setColorAt(n++, particle.color);
   }
-  sparks.count = n;
+  sparks.count = alive = n;
   sparks.visible = n > 0;
   if (n) {
+    sparks.instanceMatrix.clearUpdateRanges();
+    sparks.instanceMatrix.addUpdateRange(0, n * 16);
+    sparks.instanceColor!.clearUpdateRanges();
+    sparks.instanceColor!.addUpdateRange(0, n * 3);
     sparks.instanceMatrix.needsUpdate = true;
     sparks.instanceColor!.needsUpdate = true;
   }

@@ -1,7 +1,7 @@
 import * as T from "three";
 import { box, group, bake } from "./models";
 import { tube, teal, ink } from "./portCraft";
-import { obscured } from "./portSight";
+import { obscured, staticObscured } from "./portSight";
 import kitURL from "./port-kit.glb?url";
 import { sunset } from "../../shared/sunset.ts";
 
@@ -174,7 +174,12 @@ export function waterfrontLife(root, lighting, compile) {
   // One draw per prop type. Only the anchored decorative vessels move.
   const batches = new Map<
     string,
-    { mesh: T.InstancedMesh; matrices: T.Matrix4[] }
+    {
+      mesh: T.InstancedMesh;
+      matrices: T.Matrix4[];
+      slots: Int32Array;
+      fixed: { sphere: T.Sphere; box: T.Box3 }[];
+    }
   >();
   // Retain the hull, wheelhouse, mast and flag at distance. Small fittings
   // share the same vertex data and are skipped through a shorter index list.
@@ -242,7 +247,7 @@ export function waterfrontLife(root, lighting, compile) {
       previous.copy(clip);
       lastQuality = quality;
     }
-    for (const [name, { mesh, matrices }] of batches) {
+    for (const [name, { mesh, matrices, slots, fixed }] of batches) {
       const boats = name === "Trawler";
       if (!boats && !changed) continue;
       if (boats)
@@ -258,7 +263,7 @@ export function waterfrontLife(root, lighting, compile) {
               : quality === 1
                 ? 24
                 : 36;
-      let count = 0;
+      let count = 0, dirty = false;
       if (
         name !== "Rack" ||
         cam.position.y < 0.1 ||
@@ -266,20 +271,29 @@ export function waterfrontLife(root, lighting, compile) {
       ) {
         for (let i = 0; i < matrices.length; i++) {
           const m = boats ? pose(placements[name][i], i, t) : matrices[i];
-          bounds.copy(mesh.geometry.boundingSphere!).applyMatrix4(m);
+          const sphere = boats
+            ? bounds.copy(mesh.geometry.boundingSphere!).applyMatrix4(m)
+            : fixed[i].sphere;
           if (
-            bounds.center.distanceToSquared(cam.position) > range * range ||
-            !view.intersectsSphere(bounds)
+            sphere.center.distanceToSquared(cam.position) > range * range ||
+            !view.intersectsSphere(sphere)
           )
             continue;
-          extent.copy(mesh.geometry.boundingBox!).applyMatrix4(m);
-          if (obscured(cam.position, extent)) continue;
-          mesh.setMatrixAt(count++, m);
+          if (boats) {
+            extent.copy(mesh.geometry.boundingBox!).applyMatrix4(m);
+            if (obscured(cam.position, extent)) continue;
+          } else if (staticObscured(cam.position, fixed[i].box)) continue;
+          if (boats || slots[count] !== i) {
+            slots[count] = i;
+            mesh.setMatrixAt(count, m);
+            dirty = true;
+          }
+          count++;
         }
       }
       mesh.visible = count > 0;
       mesh.count = count;
-      if (count) mesh.instanceMatrix.needsUpdate = true;
+      if (dirty) mesh.instanceMatrix.needsUpdate = true;
     }
     return changed ? view : null;
   }
@@ -318,9 +332,15 @@ export function waterfrontLife(root, lighting, compile) {
         }
         mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
         root.add(mesh);
+        const matrices = list.map((point, i) => pose(point, i).clone());
         batches.set(name, {
           mesh,
-          matrices: list.map((point, i) => pose(point, i).clone()),
+          slots: new Int32Array(list.length).fill(-1),
+          matrices,
+          fixed: name === "Trawler" ? [] : matrices.map((m) => ({
+            sphere: mesh.geometry.boundingSphere!.clone().applyMatrix4(m),
+            box: mesh.geometry.boundingBox!.clone().applyMatrix4(m),
+          })),
         });
       }
       lastQuality = -1;

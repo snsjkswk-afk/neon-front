@@ -130,6 +130,24 @@ function behindPlane(
   return false;
 }
 
+// For fixed world-space bounds, turning the camera changes the frustum
+// but not the walls between the eye and the object. Never cache moving props.
+const staticResults = new WeakMap<Bounds, Point & { hidden: boolean }>();
+export function staticObscured(eye: Point, box: Bounds) {
+  let result = staticResults.get(box);
+  if (!result) {
+    result = { x: NaN, y: NaN, z: NaN, hidden: false };
+    staticResults.set(box, result);
+  }
+  if (result.x !== eye.x || result.y !== eye.y || result.z !== eye.z) {
+    result.x = eye.x;
+    result.y = eye.y;
+    result.z = eye.z;
+    result.hidden = obscured(eye, box);
+  }
+  return result.hidden;
+}
+
 export function obscured(eye: Point, { min, max }: Bounds) {
   if (
     ((eye.y > 0.01 && max.y < -0.01) || (eye.y < -0.01 && min.y > 0.01)) &&

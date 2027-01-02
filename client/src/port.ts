@@ -1,6 +1,7 @@
 import * as T from "three";
 import { box, group, bake } from "./models";
 import { mergeParts } from "./geometryBatch";
+import { pavement } from "./sceneBatch";
 import { sunset } from "../../shared/sunset.ts";
 
 import {
@@ -32,10 +33,10 @@ import {
 } from "./portCraft";
 import { neighbourhood, stores } from "./portLandmarks";
 import { waterfrontLife } from "./waterfront";
-import { streetFaces } from "./portFaces";
+import { streetBatch } from "./portFaces";
 import { portLight } from "./portLight";
 import { halos } from "./districtGlow";
-import { obscured } from "./portSight";
+import { staticObscured } from "./portSight";
 function villa(o, b, detail) {
   const { x, z, w, h, d, k } = b;
   const style =
@@ -240,14 +241,26 @@ function* flatten(source, o, lighting, daylight, masonry, compile, local = false
   }
   bake(o);
   const visible = [];
+  let chunk: T.BufferGeometry[] = [], vertices = 0;
+  function pack() {
+    const { geometry, caster, select } = streetBatch(chunk);
+    if (!local) lighting.add(caster);
+    const mesh = new T.Mesh(geometry, masonry);
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = false; // select() already tests individual sectors
+    o.add(mesh);
+    const baked = staticDaylight(geometry);
+    baked.setIndex(geometry.index);
+    visible.push({ mesh, geometry, baked, select });
+    chunk = [];
+    vertices = 0;
+  }
   for (const sector of sectors.values()) {
     yield;
-    const mesh = new T.Mesh(mergeParts(sector, true), masonry);
-    mesh.receiveShadow = true;
-    o.add(mesh);
+    const geometry = mergeParts(sector, true);
     // Bake contact darkening into the merged vertex colours, including at
     // street and cellar level. No screen-space pass is needed on low quality.
-    const { position, color, normal, uv } = mesh.geometry.attributes;
+    const { position, color, normal, uv } = geometry.attributes;
     for (let i = 0; i < position.count; i++) {
       const y = position.getY(i);
       const nx = Math.abs(normal.getX(i)), ny = Math.abs(normal.getY(i));
@@ -263,20 +276,15 @@ function* flatten(source, o, lighting, daylight, masonry, compile, local = false
         color.getZ(i) * (0.15 + 0.85 * k),
       );
     }
-    const { geometry } = mesh;
-    // Cast the full silhouette even when the player faces away from it.
-    if (!local) {
-      const caster = new T.BufferGeometry();
-      caster.setAttribute("position", position);
-      // Keep the full index. streetFaces installs a separate view-only index.
-      caster.setIndex(geometry.index);
-      lighting.add(caster);
+    // Bound each rebuild and keep the ordinary batches on 16-bit indices.
+    if (vertices && vertices + position.count > 48000) {
+      pack();
+      yield;
     }
-    geometry.computeBoundingBox();
-    geometry.computeBoundingSphere();
-    const baked = staticDaylight(geometry);
-    visible.push({ mesh, geometry, baked, faces: streetFaces(geometry, baked) });
+    chunk.push(geometry);
+    vertices += position.count;
   }
+  if (chunk.length) pack();
   return (camera, quality, view: T.Frustum) => {
     o.visible = !local || quality > 0;
     if (!o.visible) return;
@@ -284,16 +292,17 @@ function* flatten(source, o, lighting, daylight, masonry, compile, local = false
       mesh.visible =
         normal.dot(camera) > offset &&
         view.intersectsBox(bounds) &&
-        !obscured(camera, bounds);
+        !staticObscured(camera, bounds);
     }
-    for (const { mesh, geometry, baked, faces } of visible) {
+    const inView = (box: T.Box3) =>
+      view.intersectsBox(box) &&
+      (!local || box.distanceToPoint(camera) < (quality === 1 ? 20 : 32)) &&
+      !staticObscured(camera, box);
+    for (const { mesh, geometry, baked, select } of visible) {
       mesh.material = quality < 2 ? daylight : masonry;
       mesh.geometry = quality < 2 ? baked : geometry;
-      const box = geometry.boundingBox;
-      mesh.visible =
-        view.intersectsBox(box) && !obscured(camera, box) &&
-        (!local || box.distanceToPoint(camera) < (quality === 1 ? 20 : 32)) &&
-        faces(camera);
+      mesh.visible = select(camera, inView);
+      baked.setDrawRange(0, geometry.drawRange.count);
     }
   };
 }
@@ -816,8 +825,8 @@ export function* buildPort(root, sign, renderer, compile, quality) {
   const o = new T.Group(),
     detail = new T.Group(),
     blocksRoot = group(root),
-    detailRoot = group(root),
-    ground = group(root);
+    detailRoot = group(root);
+  const tiles: T.PlaneGeometry[] = [];
   const animate = waterfrontLife(root, lighting, compile);
   yield;
   const paving = canvas(2688, 2048, () => {});
@@ -858,10 +867,8 @@ export function* buildPort(root, sign, renderer, compile, quality) {
           p = plane.attributes.position;
         for (let i = 0; i < uv.count; i++)
           uv.setXY(i, (p.getX(i) + x + 42) / 84, 1 - (p.getZ(i) + z + 32) / 64);
-        const m = new T.Mesh(plane, street);
-        m.position.set(x, 0.006, z);
-        m.receiveShadow = true;
-        ground.add(m);
+        plane.translate(x, .006, z);
+        tiles.push(plane);
       }
       continue;
     }
@@ -1278,6 +1285,8 @@ export function* buildPort(root, sign, renderer, compile, quality) {
     tube(o, clay, x, h + 1.2, z, 13, 2.49, 14, 0.23, 4).rotation.y = pi / 4;
     cypress(o, x + 5, h * 0.14, z, 8.8);
   }
+  const ground = pavement(tiles, street);
+  root.add(ground);
   const blocks = yield* flatten(o, blocksRoot, lighting, daylight, masonry, compile);
   const lod = yield* flatten(detail, detailRoot, lighting, daylight, masonry, compile, true);
   function update(cam, quality, t, prepare = false) {
@@ -1285,8 +1294,7 @@ export function* buildPort(root, sign, renderer, compile, quality) {
     else lighting.update(quality);
     const view = animate(t, quality, cam);
     if (!view) return;
-    for (const panel of ground.children)
-      panel.material = quality >= 2 ? street : litStreet;
+    ground.material = quality >= 2 ? street : litStreet;
     blocks(cam.position, quality, view);
     lod(cam.position, quality, view);
   }

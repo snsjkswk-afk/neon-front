@@ -8,6 +8,7 @@ import { box, group, bake } from "./models";
 import { landmark, dockLights } from "./landmarks";
 import { structure, scenery, deck } from "./structures";
 import { districtLight, shopWindows } from "./districtGlow";
+import { districtSigns } from "./sceneBatch";
 export function sign(
   parent,
   text,
@@ -274,10 +275,10 @@ export function harbor(scene, renderer, compile, qualityLevel) {
   function build(name) {
     if (name === "日落") {
       const district = portBuild.get();
-      scene.add(district.map);
       return district;
     }
-    const map = group(scene),
+    const signs = districtSigns(), sign = signs.add;
+    const map = new T.Group(),
       city = name === "天际都市",
       ice = name === "极地基地";
     const dock = name === "深夜";
@@ -577,14 +578,13 @@ export function harbor(scene, renderer, compile, qualityLevel) {
       }
     }
     bake(map);
+    signs.build(map);
     if (city) shopWindows(map, layout(name));
     const illuminate = districtLight(renderer, map, layout(name), city || dock);
     return { map, vehicle, illuminate };
   }
-  const launchers = [];
-  for (const [x, z] of pads) {
-    const pad = group(map, x, 0.036, z);
-    launchers.push(pad);
+  const pad = new T.Group();
+  {
     for (const r of [1.1, 1.35]) {
       const rim = new T.Mesh(
         new T.RingGeometry(r - 0.072, r, 32),
@@ -608,6 +608,14 @@ export function harbor(scene, renderer, compile, qualityLevel) {
         ).rotation.y = -s * 0.52;
     bake(pad);
   }
+  const launchers = new T.InstancedMesh(
+    (pad.children[0] as T.Mesh).geometry,
+    (pad.children[0] as T.Mesh).material,
+    pads.length,
+  );
+  map.add(launchers);
+  const padMatrix = new T.Matrix4();
+  let currentPads: ReturnType<typeof padsFor> | undefined;
   const relic = new T.Mesh(
     new T.OctahedronGeometry(0.54),
     new T.MeshStandardMaterial({
@@ -651,8 +659,16 @@ export function harbor(scene, renderer, compile, qualityLevel) {
     new T.PointsMaterial({ color: 0xffc875, size: 0.06 }),
   );
   scene.add(bits);
+  let mounted: T.Group | undefined;
+  let shadowAt = -Infinity, reflectedAt = -Infinity, tNow = 0;
+  const reflectedPosition = new T.Vector3(), reflectedRotation = new T.Quaternion();
+  sun.shadow.autoUpdate = false;
+  renderer.domElement.addEventListener("webglcontextrestored", () => {
+    shadowAt = reflectedAt = -Infinity;
+  });
   const update = (cam, t, home, night, state, zone, name, quality, myTeam = 0) => {
-    if (quality === 3 && !reflection) {
+    const water = quality === 3 && !home && name !== "天际都市" && name !== "日落";
+    if (water && !reflection) {
       reflection = new Reflector(new T.PlaneGeometry(250, 250), {
         textureWidth: 512,
         textureHeight: 512,
@@ -661,21 +677,53 @@ export function harbor(scene, renderer, compile, qualityLevel) {
       });
       reflection.rotation.x = -Math.PI / 2;
       reflection.position.y = -4.23;
+      // Reuse the texture with its original projection matrix between updates.
+      // Force a fresh view on sharp turns, teleports or a map change.
+      const capture = reflection.onBeforeRender.bind(reflection);
+      reflection.onBeforeRender = (gpu, world, camera, ...args) => {
+        if (tNow >= reflectedAt && tNow - reflectedAt < 1 / 45 &&
+            camera.position.distanceToSquared(reflectedPosition) < .09 &&
+            Math.abs(camera.quaternion.dot(reflectedRotation)) > .9992) return;
+        reflectedAt = tNow;
+        reflectedPosition.copy(camera.position);
+        reflectedRotation.copy(camera.quaternion);
+        capture(gpu, world, camera, ...args);
+      };
       scene.add(reflection);
     }
-    if (reflection)
-      reflection.visible = quality === 3 && !home && name !== "天际都市" && name !== "日落";
+    tNow = t;
+    if (reflection) reflection.visible = water;
+    if (!water) reflectedAt = -Infinity;
 
     const ice = name === "极地基地",
       city = name === "天际都市";
     const id = name ?? "日落";
-    padsFor(name).forEach(([x, z], i) =>
-      launchers[i].position.set(x, 0.036, z),
-    );
+    const nextPads = padsFor(name);
+    if (nextPads !== currentPads) {
+      currentPads = nextPads;
+      nextPads.forEach(([x, z], i) =>
+        launchers.setMatrixAt(i, padMatrix.makeTranslation(x, .036, z)));
+      launchers.instanceMatrix.needsUpdate = true;
+      launchers.computeBoundingSphere();
+    }
     const port = !home && id === "日落";
     if (!home && !districts.has(id)) districts.set(id, build(id));
-    for (const [k, d] of districts) d.map.visible = k === id && !home;
-    const active = districts.get(id);
+    const active = home ? undefined : districts.get(id);
+    // Three traverses invisible descendants for world matrices. Keep the
+    // cached maps, but attach only the current one to the scene graph.
+    if (mounted !== active?.map) {
+      mounted?.removeFromParent();
+      mounted = active?.map;
+      if (mounted) scene.add(mounted);
+      shadowAt = reflectedAt = -Infinity;
+    }
+    // Only the sun's depth pass is rate-limited. Player poses, contact
+    // shadows and the camera still follow every animation frame.
+    if (quality < 2) shadowAt = -Infinity;
+    else if (t < shadowAt || t - shadowAt >= 1 / 60 - .0001) {
+      sun.shadow.needsUpdate = true;
+      shadowAt = t;
+    }
     if (port) active.detail.update(cam, quality, t);
     else if (!home) active.illuminate(quality, t);
     active?.vehicle.position.set(

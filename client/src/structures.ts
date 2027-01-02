@@ -1,5 +1,6 @@
 import * as T from "three";
 import { box } from "./models";
+import { pavement } from "./sceneBatch.ts";
 import type { Block } from "../../shared/world.ts";
 
 // One metre-scaled atlas per district: deck seams, runway paint, contact
@@ -200,6 +201,7 @@ export function deck(map, blocks: Block[], city: boolean, ice: boolean, dock: bo
     map: tex,
     roughness: city ? 0.44 : dock ? 0.37 : 0.86,
   });
+  const tiles: T.PlaneGeometry[] = [];
   for (const b of blocks) {
     if (b.k !== "slab" || b.y + b.h / 2 !== 0) continue;
     const plane = new T.PlaneGeometry(b.w, b.d),
@@ -210,12 +212,10 @@ export function deck(map, blocks: Block[], city: boolean, ice: boolean, dock: bo
         0.5 + (b.x + (uv.getX(i) - 0.5) * b.w) / 68,
         0.5 + (-b.z + (uv.getY(i) - 0.5) * b.d) / 48,
       );
-    const m = new T.Mesh(plane, mat);
-    m.position.set(b.x, 0.008, b.z);
-    m.rotation.x = -Math.PI / 2;
-    m.receiveShadow = true;
-    map.add(m);
+    plane.rotateX(-Math.PI / 2).translate(b.x, .008, b.z);
+    tiles.push(plane);
   }
+  if (tiles.length) map.add(pavement(tiles, mat));
 }
 
 const ink = 0x122033,
