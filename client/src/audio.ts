@@ -1,4 +1,4 @@
-import { chime } from "./chime";
+import { chime, prism } from "./chime";
 let ctx, opts;
 let bus: GainNode | undefined;
 let finishUntil = 0;
@@ -55,14 +55,20 @@ export function elimination(streak: number) {
   output.connect(ctx.destination);
   const now = ctx.currentTime;
   // Same filtered crack as a local shot, with a shorter release.
-  if (opts.timbre !== 1) accent(output, now, 0.052, false);
-  if (streak >= 4) {
+  const glass = opts.timbre !== 1 && opts.timbre !== 2;
+  if (opts.timbre === 2) accent(output, now, 0.052, false);
+  if (glass) {
+    if (streak >= 4) {
+      finishUntil = now + (streak >= 5 ? 0.97 : 0.72);
+      accent(output, now, streak === 4 ? 0.172 : 0.228, true);
+    }
+  } else if (streak >= 4) {
     const landing = streak === 4 ? 0.215 : 0.244;
     accent(output, now, landing, true);
     accent(output, now + landing, streak === 4 ? 0.16 : 0.34, false);
     finishUntil = now + (streak === 4 ? 0.73 : 0.9);
   }
-  for (const note of chime(streak, opts.timbre === 1)) {
+  for (const note of glass ? prism(streak) : chime(streak, opts.timbre === 1)) {
     const osc = ctx.createOscillator(),
       env = ctx.createGain(),
       pan = ctx.createStereoPanner();
@@ -74,7 +80,7 @@ export function elimination(streak: number) {
     osc.frequency.exponentialRampToValueAtTime(note.to, end);
     env.gain.setValueAtTime(0, start);
     env.gain.linearRampToValueAtTime(note.gain, start + 0.003);
-    if (streak >= 4 && note.length >= 0.2 && note.from === note.to)
+    if ((glass || streak >= 4) && note.length >= 0.2 && note.from === note.to)
       env.gain.exponentialRampToValueAtTime(
         note.gain * 0.22,
         start + note.length * 0.57,

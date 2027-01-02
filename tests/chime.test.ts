@@ -1,6 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chime } from "../client/src/chime.ts";
+import { chime, prism } from "../client/src/chime.ts";
+
+test("prism tiers rise immediately and separate sweep from final impact", () => {
+  let last = 0;
+  for (let tier = 1; tier <= 5; tier++) {
+    const notes = prism(tier);
+    const core = notes.find(n => !n.pan && n.from === n.to);
+    assert.ok(core && core.from > last && core.delay < 0.01);
+    last = core.from;
+    assert.ok(notes.every(n => n.delay + n.length < 1 && n.gain > 0));
+    assert.ok(notes.some(n => n.pan < -0.6) && notes.some(n => n.pan > 0.6));
+  }
+  assert.ok(prism(4).some(n => n.to > 4 * n.from));
+  assert.ok(prism(5).some(n => n.delay > 0.2 && n.to < 45));
+  assert.deepEqual(prism(8), prism(5));
+});
 
 test("heavy confirmations keep the shot impact and two mechanical clicks", () => {
   for (let tier = 1; tier <= 5; tier++) {

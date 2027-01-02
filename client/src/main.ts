@@ -552,8 +552,9 @@ function configure() {
       slider("music", "音乐", 0, 1, 0.05) +
       slider("feedback", "击杀反馈", 0, 1, 0.05) +
       select("timbre", "反馈音色", [
-        [0, "重低音 · 雷霆"],
+        [0, "清脆递进 · 棱光"],
         [1, "明快 · 电光"],
+        [2, "重低音 · 雷霆"],
       ]) +
       slider("ambient", "环境音", 0, 1, 0.05) +
       slider("fx", "音效", 0, 1, 0.05) +

@@ -1,3 +1,46 @@
+// A struck glass core, short upward chirp and detuned stereo reflections.
+export function prism(streak: number) {
+  const tier = Math.max(1, Math.min(5, Math.floor(streak)));
+  const root = [425, 512, 636, 762, 910][tier - 1];
+  const notes: ReturnType<typeof chime> = [];
+  function voice(from: number, to: number, delay: number, length: number,
+    gain: number, pan = 0, type: OscillatorType = "sine") {
+    notes.push({ from, to, delay, length, gain, pan, type });
+  }
+  function ring(f: number, at: number, tail: number, gain: number) {
+    voice(f * 0.78, f, at, 0.028, gain * 0.68, 0, "triangle");
+    voice(f, f, at + 0.009, tail, gain);
+    voice(f * 2.14, f * 2.02, at, 0.115, gain * 0.48);
+    voice(f * 3.42, f * 3.39, at, 0.073, gain * 0.24);
+    for (const side of [-1, 1]) {
+      const detuned = f * (1 + side * 0.006);
+      voice(detuned, detuned, at + 0.041 + side * 0.009, tail, gain * 0.27, side * 0.78);
+    }
+  }
+  voice(230, 61, 0, 0.135, 0.29);
+  voice(3250, 1020, 0, 0.026, 0.115, 0, "triangle");
+  ring(root, 0, 0.32 + tier * 0.027, 0.32);
+  if (tier === 2) ring(root * 1.32, 0.073, 0.29, 0.19);
+  if (tier === 3) {
+    ring(root * 0.81, 0.056, 0.21, 0.16);
+    ring(root * 1.51, 0.127, 0.37, 0.225);
+  }
+  if (tier === 4) {
+    voice(375, 1760, 0.036, 0.136, 0.12, 0, "triangle");
+    ring(root * 1.19, 0.078, 0.25, 0.19);
+    ring(root * 1.68, 0.172, 0.49, 0.27);
+  }
+  if (tier === 5) {
+    // Leave a gap before the low impact and broad, sustained resolution.
+    ring(root * 1.58, 0.06, 0.18, 0.2);
+    voice(168, 39, 0.228, 0.35, 0.34);
+    ring(root * 0.63, 0.228, 0.69, 0.26);
+    ring(root * 1.26, 0.254, 0.62, 0.19);
+    voice(1720, 1713, 0.29, 0.54, 0.095, 0.49);
+  }
+  return notes;
+}
+
 // Keep the impact centered
 // and spread only the overtones so they don't imply a direction of travel.
 export function chime(streak: number, bright: boolean) {
